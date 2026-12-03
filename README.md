@@ -13,7 +13,8 @@ psycopg (no ORM, no SQLite).
 | `db/schema.sql` | Creates the whole schema: loads `db/tables/*.sql` in dependency order, then `db/triggers.sql` |
 | `db/tables/` | One file per table (`CREATE TABLE`, table constraints and indexes), owned by its member |
 | `db/triggers.sql` | Shared trigger functions and cross-table triggers |
-| `db/seed.sql` | Small, consistent, repeatable sample dataset |
+| `db/seed.sql` | Small demo fixture (users 1–6, trips 1–2) used by the CRUD demos |
+| `db/seed.py` | Full sample dataset: loads `seed.sql`, generates more data with Faker (fixed seed), checks consistency |
 | `db/crud/` | One raw SQL CRUD demo per member (runs in a transaction and rolls back) |
 | `db/queries/` | Complex queries (Q-01 … Q-07) |
 | `docs/` | Milestone reports and the ER diagram |
@@ -34,21 +35,32 @@ Requirements: Docker Desktop and Python 3.11+.
    docker compose up -d --wait
    ```
 
-3. Create the schema and load the sample data (`\ir` needs `psql`, which runs inside the container):
+3. Create the schema (`\ir` needs `psql`, which runs inside the container):
 
    ```bash
    docker compose exec -T db psql -U postgres -d trip_planner -v ON_ERROR_STOP=1 -f /db/schema.sql
    ```
 
-   ```bash
-   docker compose exec -T db psql -U postgres -d trip_planner -v ON_ERROR_STOP=1 -f /db/seed.sql
-   ```
-
-4. Install the Python dependencies and start Flask:
+4. Install the Python dependencies:
 
    ```bash
    python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
    ```
+
+5. Load the sample data. The script prints the row count of every table and stops with an error
+   if a consistency check fails (shares sum to the amount, trip balances sum to zero, …):
+
+   ```bash
+   python db/seed.py
+   ```
+
+   For only the small demo fixture, run `seed.sql` instead:
+
+   ```bash
+   docker compose exec -T db psql -U postgres -d trip_planner -v ON_ERROR_STOP=1 -f /db/seed.sql
+   ```
+
+6. Start Flask:
 
    ```bash
    flask --app app run --debug
@@ -56,7 +68,8 @@ Requirements: Docker Desktop and Python 3.11+.
 
    Open <http://127.0.0.1:5000/> and <http://127.0.0.1:5000/trips/1/members>.
 
-`seed.sql` can be re-run at any time to reset the data. To rebuild the schema from scratch:
+Both seeds can be re-run at any time; they empty the tables first and always load the same rows.
+To rebuild the schema from scratch:
 
 ```bash
 docker compose down -v && docker compose up -d --wait
