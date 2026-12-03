@@ -14,19 +14,19 @@ TRUNCATE settlement_confirmations, settlements, expense_shares, expenses,
     RESTART IDENTITY CASCADE;
 
 -- users: ids 1-6; user 1 is the system admin.
-INSERT INTO users (email, password_hash, display_name, system_role) VALUES
-    ('ayla.demir@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Ayla Demir',   'admin'),
-    ('baran.kaya@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Baran Kaya',   'user'),
-    ('cem.yildiz@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Cem Yıldız',   'user'),
-    ('deniz.aksoy@example.com', 'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Deniz Aksoy',  'user'),
-    ('ece.sahin@example.com',   'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Ece Şahin',    'user'),
-    ('feyza.arslan@example.com','scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Feyza Arslan', 'user');
+INSERT INTO users (email, password_hash, display_name, system_role, created_at) VALUES
+    ('ayla.demir@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Ayla Demir',   'admin', '2024-09-01 10:00+03'),
+    ('baran.kaya@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Baran Kaya',   'user', '2024-09-01 10:00+03'),
+    ('cem.yildiz@example.com',  'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Cem Yıldız',   'user', '2024-09-01 10:00+03'),
+    ('deniz.aksoy@example.com', 'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Deniz Aksoy',  'user', '2024-09-01 10:00+03'),
+    ('ece.sahin@example.com',   'scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Ece Şahin',    'user', '2024-09-01 10:00+03'),
+    ('feyza.arslan@example.com','scrypt:32768:8:1$7NtSXKjoohQGrVjL$0f1837bf382beb9cb88e999c7b1b0b228346773b8c49d4af8e2f40f726ef89dec40c0f16cedef17b2338ec5aa34d363449d9a0fb6703a5fb7dac327ae848c9de', 'Feyza Arslan', 'user', '2024-09-01 10:00+03');
 
 -- trips: 1 = Rome (EUR, organizer 1), 2 = Cappadocia (TRY, organizer 2).
 -- The organizer FK is deferred, so the memberships below can follow.
-INSERT INTO trips (organizer_user_id, name, destination, start_date, end_date, currency) VALUES
-    (1, 'Rome Winter Break',  'Rome, Italy',         '2026-12-18', '2026-12-22', 'EUR'),
-    (2, 'Cappadocia Weekend', 'Nevşehir, Türkiye',   '2027-01-09', '2027-01-11', 'TRY');
+INSERT INTO trips (organizer_user_id, name, destination, start_date, end_date, currency, created_at) VALUES
+    (1, 'Rome Winter Break',  'Rome, Italy',         '2026-12-18', '2026-12-22', 'EUR', '2026-11-20 10:00+03'),
+    (2, 'Cappadocia Weekend', 'Nevşehir, Türkiye',   '2027-01-09', '2027-01-11', 'TRY', '2026-11-22 20:00+03');
 
 -- trip_members: organizers have no inviter; user 5 has an open invitation to
 -- trip 1; user 6 joined trip 2 and left before any money was recorded.
