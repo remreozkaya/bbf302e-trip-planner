@@ -372,12 +372,35 @@ class Generator:
                 rows.append((trip.trip_id, self.rng.choice(trip.active_ids), kind, title,
                              provider, self.fake.bothify("??####").upper(), starts_at, ends_at,
                              self.weighted(statuses), created_at, created_at))
+        rows.extend(self.review_case_reservations(trips, rows))
         with self.conn.cursor() as cur:
             cur.executemany(
                 """INSERT INTO reservations (trip_id, created_by_user_id, reservation_type,
                        title, provider, booking_reference, starts_at, ends_at,
                        reservation_status, created_at, updated_at)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""", rows)
+
+    @staticmethod
+    def review_case_reservations(trips: list[Trip], rows: list[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+        """Two extra bookings for Q-07 in the largest past trip with a confirmed hotel stay:
+        a second apartment that overlaps the hotel (flagged for review) and an airport hotel
+        that starts exactly when the hotel stay ends (back-to-back, not an overlap).
+        No random numbers are drawn, so the rest of the generated data does not change."""
+        confirmed_hotels = {r[0] for r in rows if r[2] == "accommodation" and r[8] == "confirmed"}
+        candidates = [t for t in trips if t.is_past and t.trip_id in confirmed_hotels]
+        if not candidates:
+            return []
+        trip = max(candidates, key=lambda t: (len(t.active_ids), -t.trip_id))
+        creator = trip.active_ids[0]
+        hotel_end = datetime.combine(trip.end, time(11), TZ)
+        return [
+            (trip.trip_id, creator, "accommodation", "Second apartment for the group", "City Flats",
+             "AP4821", datetime.combine(trip.start, time(15), TZ),
+             datetime.combine(trip.end, time(10), TZ), "confirmed", trip.ready_at, trip.ready_at),
+            (trip.trip_id, creator, "accommodation", "Airport hotel, last night", "Airport Inn",
+             "AI1907", hotel_end, hotel_end + timedelta(hours=22), "confirmed",
+             trip.ready_at, trip.ready_at),
+        ]
 
     # ---- expenses and shares -------------------------------------------------
 
