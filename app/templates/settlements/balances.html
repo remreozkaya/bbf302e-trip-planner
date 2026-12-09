@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, money, post_button %}
+{% block title %}Balances and payments{% endblock %}
+{% block content %}
+<h2>Member balances</h2>
+<p class="muted">Positive balances are owed money. Negative balances owe money. Pending payments are shown separately.</p>
+<div style="overflow-x: auto">
+  <table>
+    <thead><tr><th scope="col">Member</th><th scope="col" class="num">Balance</th>
+      <th scope="col" class="num">Pending sent</th><th scope="col" class="num">Pending received</th></tr></thead>
+    <tbody>
+    {% for member in members %}
+      <tr><th scope="row">{{ member.display_name }}
+        {% if member.membership_status != 'active' %}<span class="badge">{{ member.membership_status }}</span>{% endif %}
+      </th>
+      <td class="num {{ 'pos' if member.balance > 0 else 'neg' if member.balance < 0 }}">{{ money(member.balance, trip.currency) }}</td>
+      <td class="num">{{ money(member.pending_sent, trip.currency) }}</td>
+      <td class="num">{{ money(member.pending_received, trip.currency) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<h2>Payments</h2>
+{% if trip.trip_status == 'active' %}
+  <p><a href="{{ url_for('.create_payment', trip_id=trip.trip_id) }}">Record a payment</a></p>
+{% endif %}
+{% for payment in payments %}
+  <article class="card">
+    <strong>{{ payment.sender }} → {{ payment.recipient }}</strong>
+    <span class="badge">{{ payment.confirmation_status }}</span>
+    <p>{{ money(payment.amount, trip.currency) }} · {{ payment.paid_on }}</p>
+    {% if payment.note %}<p>{{ payment.note }}</p>{% endif %}
+    {% if payment.response_note %}<p class="muted">Response note: {{ payment.response_note }}</p>{% endif %}
+    {% if trip.trip_status == 'active' %}
+      {% if payment.confirmation_status == 'pending' and payment.recipient_user_id == user_id %}
+        <form method="post" action="{{ url_for('.respond', trip_id=trip.trip_id, settlement_id=payment.settlement_id) }}">
+          {{ csrf_field() }}
+          <label for="response-{{ payment.settlement_id }}">Response note (optional)</label>
+          <input id="response-{{ payment.settlement_id }}" name="response_note" maxlength="200">
+          <button name="status" value="confirmed">Confirm receipt</button>
+          <button name="status" value="rejected" class="secondary">Reject receipt</button>
+        </form>
+      {% endif %}
+      {% if trip.is_organizer or payment.recorded_by_user_id == user_id %}
+        <div><a href="{{ url_for('.edit_payment', trip_id=trip.trip_id, settlement_id=payment.settlement_id) }}">Edit payment</a>
+          {{ post_button(url_for('.delete_payment', trip_id=trip.trip_id, settlement_id=payment.settlement_id),
+                         'Delete payment', 'Delete this payment and its response?', 'danger') }}</div>
+      {% endif %}
+    {% endif %}
+  </article>
+{% else %}
+  <p>No payments have been recorded.</p>
+{% endfor %}
+{% endblock %}
