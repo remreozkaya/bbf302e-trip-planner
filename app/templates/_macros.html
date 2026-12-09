@@ -1,0 +1,31 @@
+{% macro csrf_field() -%}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro money(value, currency) -%}
+  {{ '{:,.2f}'.format(value) }} {{ currency }}
+{%- endmacro %}
+
+{% macro dt(value) -%}
+  {{ value.strftime('%Y-%m-%d %H:%M') if value else '–' }}
+{%- endmacro %}
+
+{# A one-button form for POST actions such as delete, leave or confirm. #}
+{% macro post_button(url, label, confirm=None, css='') -%}
+  <form method="post" action="{{ url }}" class="inline"
+        {% if confirm %}onsubmit="return confirm('{{ confirm }}')"{% endif %}>
+    {{ csrf_field() }}
+    <button class="{{ css }}">{{ label }}</button>
+  </form>
+{%- endmacro %}
+
+{% macro options(values, selected) -%}
+  {% for value in values %}
+    <option value="{{ value }}" {{ 'selected' if value == selected }}>{{ value | replace('_', ' ') }}</option>
+  {% endfor %}
+{%- endmacro %}
+
+{# Value for an <input type="datetime-local">: a datetime from the database or the submitted text. #}
+{% macro dt_local(value) -%}
+  {{ value if value is string else (value.strftime('%Y-%m-%dT%H:%M') if value else '') }}
+{%- endmacro %}

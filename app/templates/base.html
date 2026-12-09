@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Trip Planner{% endblock %} · Trip Planner</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ nav_url('trips.index') or '/' }}">Trip Planner</a>
+  <nav>
+    {% if g.user %}
+      <span class="muted">{{ g.user.display_name }}</span>
+      {% set logout_url = nav_url('auth.logout') %}
+      {% if logout_url %}
+        <form method="post" action="{{ logout_url }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="link">Log out</button>
+        </form>
+      {% endif %}
+    {% else %}
+      {% if nav_url('auth.login') %}<a href="{{ nav_url('auth.login') }}">Log in</a>{% endif %}
+      {% if nav_url('auth.register') %}<a href="{{ nav_url('auth.register') }}">Register</a>{% endif %}
+    {% endif %}
+  </nav>
+</header>
+
+<main>
+  {% if g.trip %}
+    <div class="trip-head">
+      <h1>{{ g.trip.name }} <span class="badge">{{ g.trip.trip_status }}</span></h1>
+      <p class="muted">{{ g.trip.destination }} · {{ g.trip.start_date }} – {{ g.trip.end_date }} · {{ g.trip.currency }}</p>
+      <nav class="tabs">
+        {% for endpoint, label in [
+            ('trips.overview', 'Overview'), ('members.list_members', 'Members'),
+            ('activities.list_activities', 'Activities'), ('reservations.list_reservations', 'Reservations'),
+            ('expenses.list_expenses', 'Expenses'), ('settlements.balances', 'Balances & payments'),
+            ('expenses.above_average_report', 'Q-05 report'), ('settlements.payers_report', 'Q-06 report')] %}
+          {% set url = nav_url(endpoint, trip_id=g.trip.trip_id) %}
+          {% if url %}<a href="{{ url }}" class="{{ 'active' if request.endpoint == endpoint }}">{{ label }}</a>{% endif %}
+        {% endfor %}
+      </nav>
+    </div>
+  {% endif %}
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="flash {{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+
+  {% if carried_sql %}
+    <details class="sql" open>
+      <summary>SQL that changed data in your last action</summary>
+      <pre>{{ carried_sql }}</pre>
+    </details>
+  {% endif %}
+  {% if g.sql_log %}
+    <details class="sql">
+      <summary>SQL executed by this page ({{ g.sql_log | length }} statements)</summary>
+      <pre>{{ g.sql_log | join('\n\n') }}</pre>
+    </details>
+  {% endif %}
+</main>
+</body>
+</html>
