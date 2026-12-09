@@ -1,30 +1,36 @@
 -- Q-04: member balances and pending payments for one trip.
--- app/routes/settlements.py binds trip_id through psycopg.
+-- psql -v trip_id=1 -f db/queries/q04_member_balances.sql
+-- Flask binds trip_id through psycopg.
+\if :{?trip_id}
+\else
+\set trip_id 1
+\endif
+
 WITH movements AS (
     SELECT payer_user_id AS user_id, amount AS delta
-    FROM expenses WHERE trip_id = %(trip_id)s
+    FROM expenses WHERE trip_id = :'trip_id'::integer
     UNION ALL
     SELECT s.user_id, -s.share_amount
     FROM expense_shares AS s JOIN expenses AS e USING (expense_id)
-    WHERE e.trip_id = %(trip_id)s
+    WHERE e.trip_id = :'trip_id'::integer
     UNION ALL
     SELECT s.sender_user_id, s.amount
     FROM settlements AS s JOIN settlement_confirmations AS c USING (settlement_id)
-    WHERE s.trip_id = %(trip_id)s AND c.confirmation_status = 'confirmed'
+    WHERE s.trip_id = :'trip_id'::integer AND c.confirmation_status = 'confirmed'
     UNION ALL
     SELECT s.recipient_user_id, -s.amount
     FROM settlements AS s JOIN settlement_confirmations AS c USING (settlement_id)
-    WHERE s.trip_id = %(trip_id)s AND c.confirmation_status = 'confirmed'
+    WHERE s.trip_id = :'trip_id'::integer AND c.confirmation_status = 'confirmed'
 ), net AS (
     SELECT user_id, sum(delta) AS balance FROM movements GROUP BY user_id
 ), pending_movements AS (
     SELECT s.sender_user_id AS user_id, s.amount, 'sent' AS direction
     FROM settlements AS s JOIN settlement_confirmations AS c USING (settlement_id)
-    WHERE s.trip_id = %(trip_id)s AND c.confirmation_status = 'pending'
+    WHERE s.trip_id = :'trip_id'::integer AND c.confirmation_status = 'pending'
     UNION ALL
     SELECT s.recipient_user_id, s.amount, 'received'
     FROM settlements AS s JOIN settlement_confirmations AS c USING (settlement_id)
-    WHERE s.trip_id = %(trip_id)s AND c.confirmation_status = 'pending'
+    WHERE s.trip_id = :'trip_id'::integer AND c.confirmation_status = 'pending'
 ), pending AS (
     SELECT user_id,
            sum(amount) FILTER (WHERE direction = 'sent') AS pending_sent,
@@ -39,5 +45,5 @@ FROM trip_members AS m
 JOIN users AS u USING (user_id)
 LEFT JOIN net AS n USING (user_id)
 LEFT JOIN pending AS p USING (user_id)
-WHERE m.trip_id = %(trip_id)s AND m.joined_at IS NOT NULL
+WHERE m.trip_id = :'trip_id'::integer AND m.joined_at IS NOT NULL
 ORDER BY u.display_name, m.user_id;

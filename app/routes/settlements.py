@@ -12,11 +12,12 @@ from app.validation import amount, choice, date_value, int_value, text
 
 bp = Blueprint("settlements", __name__)
 
-BALANCES_SQL = cast(
-    LiteralString,
-    (Path(__file__).resolve().parents[2] / "db" / "queries" / "q04_member_balances.sql")
-    .read_text(encoding="utf-8"),
-)
+BALANCES_PATH = Path(__file__).resolve().parents[2] / "db" / "queries" / "q04_member_balances.sql"
+# Remove psql directives and translate the fixed marker to a bound psycopg parameter.
+BALANCES_SQL = cast(LiteralString, "\n".join(
+    line for line in BALANCES_PATH.read_text(encoding="utf-8").splitlines()
+    if not line.lstrip().startswith("\\")
+).replace(":'trip_id'", "%(trip_id)s"))
 PAYMENTS_SQL = """
     SELECT s.settlement_id, s.sender_user_id, s.recipient_user_id, s.recorded_by_user_id,
            s.amount, s.paid_on, s.note,
