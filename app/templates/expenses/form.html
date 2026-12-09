@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options %}
+{% block title %}{{ 'Edit expense' if expense else 'New expense' }}{% endblock %}
+{% block content %}
+  <h2>{{ 'Edit expense' if expense else 'Add an expense' }}</h2>
+  <form method="post" class="card">
+    {{ csrf_field() }}
+    <label for="description">Description</label>
+    <input id="description" name="description" maxlength="200" value="{{ form.description or '' }}" required>
+    <div class="row">
+      <div><label for="amount">Amount ({{ trip.currency }})</label>
+        <input id="amount" name="amount" inputmode="decimal" placeholder="45.50" value="{{ form.amount or '' }}" required></div>
+      <div><label for="expense_date">Date</label>
+        <input id="expense_date" name="expense_date" type="date" value="{{ form.expense_date or '' }}" required></div>
+      <div><label for="category">Category</label>
+        <select id="category" name="category">{{ options(categories, form.category) }}</select></div>
+    </div>
+    <div class="row">
+      <div><label for="payer_user_id">Paid by</label>
+        <select id="payer_user_id" name="payer_user_id">
+          {% for m in members %}
+            <option value="{{ m.user_id }}" {{ 'selected' if m.user_id | string == form.payer_user_id | string }}>{{ m.display_name }}</option>
+          {% endfor %}
+        </select></div>
+      <div><label for="split_method">Split</label>
+        <select id="split_method" name="split_method">{{ options(split_methods, form.split_method) }}</select></div>
+    </div>
+    <label>Participants</label>
+    <p class="muted">Equal: tick everyone who shares it. Personal: tick exactly one person.
+       Custom: tick the people and enter each share (the shares must add up to the amount).</p>
+    <table>
+      <tr><th></th><th>Member</th><th>Custom share</th></tr>
+      {% for m in members %}
+        <tr>
+          <td><input type="checkbox" name="participant" value="{{ m.user_id }}" id="p{{ m.user_id }}"
+                     {{ 'checked' if m.user_id in selected }}></td>
+          <td><label for="p{{ m.user_id }}" style="margin:0;font-weight:400">{{ m.display_name }}</label></td>
+          <td><input name="share_{{ m.user_id }}" inputmode="decimal" style="max-width:140px"
+                     value="{{ share_values.get(m.user_id, '') }}" aria-label="Share of {{ m.display_name }}"></td>
+        </tr>
+      {% endfor %}
+    </table>
+    <button>{{ 'Save changes' if expense else 'Add expense' }}</button>
+  </form>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% block title %}Expenses · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>Expenses</h2>
+  <p><a href="{{ url_for('expenses.create', trip_id=trip.trip_id) }}">+ Add an expense</a></p>
+  <table>
+    <tr><th>Date</th><th>Description</th><th>Category</th><th>Paid by</th><th>Split</th>
+        <th class="num">People</th><th class="num">Amount</th><th class="num">Your share</th></tr>
+    {% for e in expenses %}
+      <tr>
+        <td>{{ e.expense_date }}</td>
+        <td><a href="{{ url_for('expenses.detail', trip_id=trip.trip_id, expense_id=e.expense_id) }}">{{ e.description }}</a></td>
+        <td>{{ e.category }}</td><td>{{ e.payer }}</td><td>{{ e.split_method }}</td>
+        <td class="num">{{ e.participants }}</td>
+        <td class="num">{{ money(e.amount, trip.currency) }}</td>
+        <td class="num">{{ money(e.my_share, trip.currency) if e.my_share is not none else '–' }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">No expenses yet.</td></tr>
+    {% endfor %}
+    {% if expenses %}
+      <tr class="total"><td colspan="6">Total ({{ expenses | length }} expenses)</td>
+        <td class="num">{{ money(total, trip.currency) }}</td><td></td></tr>
+    {% endif %}
+  </table>
+{% endblock %}

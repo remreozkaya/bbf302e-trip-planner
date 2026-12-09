@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% block title %}Above-average shares{% endblock %}
+{% block content %}
+  <h2>Shares of above-average expenses (Q-05)</h2>
+  <p class="muted">For each category, expenses whose amount is above that category's average in this trip, and
+     how many of them each member shares. Former members' shares are included.</p>
+  <form method="get" class="card">
+    <label for="min_expenses">Only members who share at least N such expenses</label>
+    <input id="min_expenses" name="min_expenses" type="number" min="1" value="{{ min_expenses }}" style="max-width:120px">
+    <button>Apply</button>
+  </form>
+  <table>
+    <tr><th>Category</th><th>Member</th><th class="num">Above-average expenses</th>
+        <th class="num">Total of their shares</th><th class="num">Category average</th></tr>
+    {% for r in rows %}
+      <tr><td>{{ r.category }}</td><td>{{ r.member }}</td><td class="num">{{ r.above_average_expenses }}</td>
+          <td class="num">{{ money(r.share_total, trip.currency) }}</td>
+          <td class="num">{{ money(r.category_average, trip.currency) }}</td></tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No member shares {{ min_expenses }} or more above-average expenses.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}
