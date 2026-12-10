@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, post_button %}
+{% block title %}Edit activity{% endblock %}
+{% block content %}
+  <h2>Edit “{{ activity.title }}” <span class="badge">{{ activity.activity_status }}</span></h2>
+  <form method="post" class="card">
+    {{ csrf_field() }}
+    {% include "activities/_fields.html" %}
+    <button>Save</button>
+  </form>
+  {% if trip.is_organizer %}
+    <div class="card">
+      <b>Organizer decision</b><br>
+      {% for status in statuses if status != activity.activity_status %}
+        <form method="post" action="{{ url_for('activities.set_status', trip_id=trip.trip_id, activity_id=activity.activity_id) }}" class="inline">
+          {{ csrf_field() }}
+          <button name="activity_status" value="{{ status }}" class="secondary">Mark {{ status }}</button>
+        </form>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {{ post_button(url_for('activities.delete', trip_id=trip.trip_id, activity_id=activity.activity_id),
+                 'Delete activity', confirm='Delete this activity and its votes?', css='danger') }}
+{% endblock %}
