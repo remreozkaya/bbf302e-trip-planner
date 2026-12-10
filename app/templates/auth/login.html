@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+  <h1>Log in</h1>
+  <form method="post" class="card">
+    {{ csrf_field() }}
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" value="{{ email }}" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" required>
+    <button>Log in</button>
+  </form>
+  <p class="muted">No account yet? <a href="{{ url_for('auth.register') }}">Register</a>.
+     Demo accounts use the password <code>TripPlanner!2026</code>, e.g. <code>ayla.demir@example.com</code>.</p>
+{% endblock %}
