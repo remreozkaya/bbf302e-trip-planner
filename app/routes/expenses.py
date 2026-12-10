@@ -272,7 +272,8 @@ def edit(trip_id: int, expense_id: int):
     try:
         fields, shares = expense_fields(request.form, active_member_ids(trip_id))
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            # Checked again on the locked row: the organizer role may have moved meanwhile.
+            load_expense(lock_trip(trip_id, current_user_id()), expense_id, for_change=True)
             ensure_only_active_people(trip_id, expense_id)
             ensure_people_still_active(trip_id, fields, shares)
             # trip_id is never updated (a trigger also forbids moving an expense to another trip).
@@ -293,7 +294,7 @@ def delete(trip_id: int, expense_id: int):
     load_expense(trip, expense_id, for_change=True)
     try:
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            load_expense(lock_trip(trip_id, current_user_id()), expense_id, for_change=True)
             ensure_only_active_people(trip_id, expense_id)
             execute(DELETE_EXPENSE_SQL, (expense_id, trip_id))  # shares cascade
     except UserError as exc:

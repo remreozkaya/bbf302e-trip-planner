@@ -159,7 +159,8 @@ def edit(trip_id: int, activity_id: int):
     try:
         fields = activity_fields(request.form)
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            if not can_manage(lock_trip(trip_id, current_user_id()), activity):
+                abort(403)  # the organizer role was transferred while this request waited
             # activities_scheduled_requires_times (CHECK) rejects removing the times of a
             # scheduled activity.
             execute(UPDATE_ACTIVITY_SQL, {**fields, "activity_id": activity_id, "trip_id": trip_id})
@@ -181,7 +182,8 @@ def set_status(trip_id: int, activity_id: int):
     try:
         status = choice(request.form, "activity_status", "Status", STATUSES)
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            if not lock_trip(trip_id, current_user_id())["is_organizer"]:
+                abort(403)  # the organizer role was transferred while this request waited
             execute(UPDATE_STATUS_SQL, (status, activity_id, trip_id))
     except errors.CheckViolation:
         flash("Add a start and an end time before scheduling this activity.", "error")
@@ -201,7 +203,8 @@ def delete(trip_id: int, activity_id: int):
         abort(403)
     try:
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            if not can_manage(lock_trip(trip_id, current_user_id()), activity):
+                abort(403)  # the organizer role was transferred while this request waited
             execute(DELETE_ACTIVITY_SQL, (activity_id, trip_id))  # responses cascade
     except UserError as exc:
         flash(error_message(exc), "error")

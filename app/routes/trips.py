@@ -3,7 +3,7 @@ Owner: Yusuf Kerem Bayraktar (trips table)."""
 
 from datetime import date
 
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 from psycopg import errors
 
 from app.db import Row, UserError, error_message, execute, one, query, transaction
@@ -141,9 +141,10 @@ UPDATE_TRIP_SQL = """
     WHERE trip_id = %(trip_id)s
 """
 
-DELETE_TRIP_SQL = "DELETE FROM trips WHERE trip_id = %s"
+# The organizer condition is part of the DELETE, so the role is checked on the row that is deleted.
+DELETE_TRIP_SQL = "DELETE FROM trips WHERE trip_id = %s AND organizer_user_id = %s"
 
-LOCK_TRIP_ROW_SQL = "SELECT trip_id FROM trips WHERE trip_id = %s FOR UPDATE"
+LOCK_TRIP_ROW_SQL = "SELECT trip_id, organizer_user_id, trip_status FROM trips WHERE trip_id = %s FOR UPDATE"
 
 ACTIVE_MEMBERS_SQL = """
     SELECT u.user_id, u.display_name
@@ -238,8 +239,14 @@ def edit(trip_id: int):
     try:
         # Not lock_trip(): it refuses archived trips, and the organizer must still be able to reactivate one.
         with transaction():
-            one(LOCK_TRIP_ROW_SQL, (trip_id,))  # a member cannot leave while the new organizer is checked
-            fields = trip_fields(request.form, trip)
+            # Locked: a member cannot leave while the new organizer is checked.
+            locked = one(LOCK_TRIP_ROW_SQL, (trip_id,))
+            if locked is None:
+                abort(404)  # deleted while this request waited for the lock
+            # The role may have been transferred while this request waited for the lock.
+            if locked["organizer_user_id"] != current_user_id():
+                abort(403)
+            fields = trip_fields(request.form, locked)
             # A trip with financial history keeps its currency: a trigger rejects the change.
             execute(UPDATE_TRIP_SQL, {**fields, "trip_id": trip_id})
     except (UserError, errors.IntegrityError, errors.RaiseException) as exc:
@@ -257,9 +264,11 @@ def delete(trip_id: int):
     try:
         # Planning rows cascade; a trip that has ever had an expense or a payment is
         # rejected by the trips_protect_finance trigger and must be archived instead.
-        execute(DELETE_TRIP_SQL, (trip_id,))
+        deleted = execute(DELETE_TRIP_SQL, (trip_id, current_user_id()))
     except errors.Error as exc:
         flash(error_message(exc), "error")
         return redirect(url_for("trips.overview", trip_id=trip_id))
+    if deleted != 1:
+        abort(403)  # the organizer role was transferred after the check above
     flash("Trip deleted.", "success")
     return redirect(url_for("trips.index"))

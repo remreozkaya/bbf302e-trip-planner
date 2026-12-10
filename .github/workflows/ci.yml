@@ -77,6 +77,9 @@ jobs:
       - name: Flask pages (tests/smoke_pages.py)
         run: python tests/smoke_pages.py
 
-      # Skips itself until every member's blueprint has its routes; writes test data, so it runs last.
+      # Fails if a member's blueprint has no routes; writes test data, so the flows run last.
       - name: End-to-end flows (tests/e2e_flow.py)
         run: python tests/e2e_flow.py
+
+      - name: Organizer transfer while a request waits for the trip lock (tests/organizer_race.py)
+        run: python tests/organizer_race.py

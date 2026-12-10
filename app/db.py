@@ -118,6 +118,9 @@ def lock_trip(trip_id: int, user_id: int) -> Row:
 
     Every financial or membership write takes this lock first (the lock order in the
     report), so two requests cannot change the same trip's balances at the same time.
+    The returned row also says whether the user is the organizer *now*: the organizer role
+    can be transferred while a request waits for this lock, so a permission that depends on
+    the role is checked again on this row, not on the one read before the lock.
     """
     trip = one(
         """
@@ -134,6 +137,7 @@ def lock_trip(trip_id: int, user_id: int) -> Row:
         raise UserError("You are no longer an active member of this trip.")
     if trip["trip_status"] == "archived":
         raise UserError("This trip is archived. The organizer can reopen it from the trip settings.")
+    trip["is_organizer"] = trip["organizer_user_id"] == user_id
     return trip
 
 
