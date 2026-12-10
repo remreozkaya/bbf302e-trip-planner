@@ -1,8 +1,31 @@
 {% extends "base.html" %}
+{% from "_macros.html" import csrf_field, dt %}
 {% block title %}My trips{% endblock %}
 {% block content %}
   <h2>My trips</h2>
   <p><a href="{{ url_for('trips.create') }}">+ New trip</a></p>
+
+  {% if invitations %}
+    <h3>Invitations</h3>
+    <table>
+      <tr><th>Trip</th><th>Destination</th><th>Invited by</th><th>Expires</th><th></th></tr>
+      {% for inv in invitations %}
+        <tr>
+          <td>{{ inv.name }}</td>
+          <td>{{ inv.destination }}</td>
+          <td>{{ inv.invited_by }}</td>
+          <td>{{ dt(inv.invitation_expires_at) }}</td>
+          <td>
+            <form method="post" action="{{ url_for('members.respond_invitation', trip_id=inv.trip_id) }}" class="inline">
+              {{ csrf_field() }}
+              <button name="action" value="accept">Accept</button>
+              <button name="action" value="decline" class="secondary">Decline</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </table>
+  {% endif %}
   <table>
     <tr><th>Trip</th><th>Destination</th><th>Dates</th><th>Currency</th>
         <th class="num">Members</th><th>Status</th><th>Role</th></tr>
