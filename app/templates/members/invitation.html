@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, dt %}
+{% block title %}Invitation{% endblock %}
+{% block content %}
+  <h1>Invitation to {{ inv.name }}</h1>
+  <p>{{ inv.invited_by }} invited you to <b>{{ inv.name }}</b> ({{ inv.destination }}).</p>
+  {% if inv.is_valid %}
+    <p class="muted">Valid until {{ dt(inv.invitation_expires_at) }}.</p>
+    <form method="post" class="card">
+      {{ csrf_field() }}
+      <button name="action" value="accept">Accept</button>
+      <button name="action" value="decline" class="secondary">Decline</button>
+    </form>
+  {% else %}
+    <p class="flash error">This invitation has expired. Ask the organizer for a new one.</p>
+  {% endif %}
+{% endblock %}

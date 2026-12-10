@@ -1,9 +1,196 @@
-"""Trip membership, invitations and leaving a trip (FR-01, FR-03).
-Owner: Ramazan Emre Özkaya (trip_members table).
+"""Trip membership: member list, invitations, accept/decline/revoke (FR-01, FR-03). Owner: Ramazan Emre Özkaya (trip_members table)."""
 
-Placeholder: the owner adds the routes in their own pull request.
-"""
+import hashlib
+import secrets
 
-from flask import Blueprint
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from psycopg import errors
+
+from app.db import UserError, error_message, execute, lock_trip, one, query, transaction
+from app.security import current_user_id, load_trip, login_required, require_organizer
+from app.validation import required_text
 
 bp = Blueprint("members", __name__)
+
+INVITATION_DAYS = 14
+
+MEMBERS_SQL = """
+    SELECT u.user_id, u.display_name, u.email, m.membership_status,
+           (t.organizer_user_id = u.user_id) AS is_organizer,
+           inviter.display_name AS invited_by, m.invitation_expires_at,
+           m.joined_at, m.departed_at
+    FROM trip_members AS m
+    JOIN users AS u ON u.user_id = m.user_id
+    JOIN trips AS t ON t.trip_id = m.trip_id
+    LEFT JOIN users AS inviter ON inviter.user_id = m.invited_by_user_id
+    WHERE m.trip_id = %s
+    ORDER BY is_organizer DESC, m.membership_status, u.display_name
+"""
+
+FIND_INVITEE_SQL = """
+    SELECT u.user_id, u.display_name, u.account_status, m.membership_status
+    FROM users AS u
+    LEFT JOIN trip_members AS m ON m.user_id = u.user_id AND m.trip_id = %s
+    WHERE lower(u.email) = lower(btrim(%s))
+"""
+
+INVITE_NEW_SQL = """
+    INSERT INTO trip_members (trip_id, user_id, membership_status, invited_by_user_id,
+                              invitation_token_hash, invitation_expires_at, invited_at)
+    VALUES (%(trip_id)s, %(user_id)s, 'invited', %(invited_by)s,
+            %(token_hash)s, now() + make_interval(days => %(days)s), now())
+"""
+
+# A former member keeps joined_at/departed_at, so their financial history stays readable.
+REINVITE_FORMER_MEMBER_SQL = """
+    UPDATE trip_members
+    SET membership_status = 'invited', invited_by_user_id = %(invited_by)s,
+        invitation_token_hash = %(token_hash)s,
+        invitation_expires_at = now() + make_interval(days => %(days)s), invited_at = now()
+    WHERE trip_id = %(trip_id)s AND user_id = %(user_id)s AND membership_status = 'departed'
+"""
+
+INVITATION_BY_TOKEN_SQL = """
+    SELECT m.trip_id, m.user_id, t.name, t.destination, inviter.display_name AS invited_by,
+           m.invitation_expires_at, (m.invitation_expires_at > now()) AS is_valid
+    FROM trip_members AS m
+    JOIN trips AS t ON t.trip_id = m.trip_id
+    JOIN users AS inviter ON inviter.user_id = m.invited_by_user_id
+    WHERE m.invitation_token_hash = %s AND m.membership_status = 'invited'
+"""
+
+ACCEPT_INVITATION_SQL = """
+    UPDATE trip_members
+    SET membership_status = 'active', joined_at = now(), departed_at = NULL,
+        invitation_token_hash = NULL, invitation_expires_at = NULL
+    WHERE trip_id = %s AND user_id = %s
+      AND membership_status = 'invited' AND invitation_expires_at > now()
+"""
+
+# Declining, revoking or expiring: a first-time invitation (never joined) is deleted,
+# a re-invited former member goes back to 'departed' with their history kept.
+DELETE_FIRST_INVITATION_SQL = """
+    DELETE FROM trip_members
+    WHERE trip_id = %s AND user_id = %s AND membership_status = 'invited' AND joined_at IS NULL
+"""
+
+RESET_REINVITATION_SQL = """
+    UPDATE trip_members
+    SET membership_status = 'departed', invitation_token_hash = NULL, invitation_expires_at = NULL
+    WHERE trip_id = %s AND user_id = %s AND membership_status = 'invited'
+"""
+
+def hash_token(token: str) -> str:
+    """Only the SHA-256 of an invitation token is stored, so a database leak reveals no usable link."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def decline_or_revoke(trip_id: int, user_id: int) -> bool:
+    if execute(DELETE_FIRST_INVITATION_SQL, (trip_id, user_id)) == 1:
+        return True
+    return execute(RESET_REINVITATION_SQL, (trip_id, user_id)) == 1
+
+
+def respond(trip_id: int, user_id: int, action: str) -> str:
+    """Accept or decline the session user's invitation; returns the message to show."""
+    if action not in ("accept", "decline"):
+        abort(400)
+    with transaction():
+        lock_trip_for_invitee(trip_id)
+        if action == "accept":
+            changed = execute(ACCEPT_INVITATION_SQL, (trip_id, user_id)) == 1
+        else:
+            changed = decline_or_revoke(trip_id, user_id)
+        if not changed:
+            raise UserError("This invitation is no longer valid.")
+    return "You joined the trip." if action == "accept" else "Invitation declined."
+
+
+def lock_trip_for_invitee(trip_id: int) -> None:
+    # Same lock order as other membership changes; the invitee is not an active member yet,
+    # so lock_trip() (which requires active membership) cannot be used here.
+    if one("SELECT trip_id FROM trips WHERE trip_id = %s FOR UPDATE", (trip_id,)) is None:
+        abort(404)
+
+
+@bp.get("/trips/<int:trip_id>/members")
+@login_required
+def list_members(trip_id: int):
+    trip = load_trip(trip_id)
+    members = query(MEMBERS_SQL, (trip_id,))
+    return render_template("members/list.html", trip=trip, members=members)
+
+
+@bp.post("/trips/<int:trip_id>/members/invite")
+@login_required
+def invite(trip_id: int):
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    token = secrets.token_urlsafe(32)
+    try:
+        email = required_text(request.form, "email", "E-mail", 254)
+        with transaction():
+            lock_trip(trip_id, current_user_id())
+            invitee = one(FIND_INVITEE_SQL, (trip_id, email))
+            if invitee is None or invitee["account_status"] != "active":
+                raise UserError("No active account uses this e-mail. Ask them to register first.")
+            params = {"trip_id": trip_id, "user_id": invitee["user_id"], "invited_by": current_user_id(),
+                      "token_hash": hash_token(token), "days": INVITATION_DAYS}
+            status = invitee["membership_status"]
+            if status is None:
+                execute(INVITE_NEW_SQL, params)
+            elif status == "departed":
+                execute(REINVITE_FORMER_MEMBER_SQL, params)
+            else:
+                raise UserError(f"{invitee['display_name']} is already {status} in this trip.")
+    except (UserError, errors.IntegrityError) as exc:
+        flash(error_message(exc), "error")
+        return redirect(url_for("members.list_members", trip_id=trip_id))
+    link = url_for("members.invitation", token=token, _external=True)
+    # The plain token exists only in this message; send the link to the invitee.
+    flash(f"Invitation created for {invitee['display_name']}. Share this link (shown once): {link}", "success")
+    return redirect(url_for("members.list_members", trip_id=trip_id))
+
+
+@bp.post("/trips/<int:trip_id>/members/<int:user_id>/revoke")
+@login_required
+def revoke(trip_id: int, user_id: int):
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    try:
+        with transaction():
+            lock_trip(trip_id, current_user_id())
+            if not decline_or_revoke(trip_id, user_id):
+                raise UserError("There is no open invitation for this person.")
+    except UserError as exc:
+        flash(error_message(exc), "error")
+    else:
+        flash("Invitation revoked.", "success")
+    return redirect(url_for("members.list_members", trip_id=trip_id))
+
+
+@bp.route("/invitations/<token>", methods=["GET", "POST"])
+@login_required
+def invitation(token: str):
+    found = one(INVITATION_BY_TOKEN_SQL, (hash_token(token),))
+    # The link only works for the invited account (the session user), never for whoever holds it.
+    if found is None or found["user_id"] != current_user_id():
+        abort(404)
+    if request.method == "GET":
+        return render_template("members/invitation.html", inv=found)
+    try:
+        flash(respond(found["trip_id"], current_user_id(), request.form.get("action", "")), "success")
+    except UserError as exc:
+        flash(error_message(exc), "error")
+    return redirect(url_for("trips.index"))
+
+
+@bp.post("/trips/<int:trip_id>/invitation")
+@login_required
+def respond_invitation(trip_id: int):
+    """Accept/decline from the 'My trips' page; the session user must be the invitee."""
+    try:
+        flash(respond(trip_id, current_user_id(), request.form.get("action", "")), "success")
+    except UserError as exc:
+        flash(error_message(exc), "error")
+    return redirect(url_for("trips.index"))
