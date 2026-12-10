@@ -1,4 +1,5 @@
-"""Trip membership: member list, invitations, accept/decline/revoke (FR-01, FR-03). Owner: Ramazan Emre Özkaya (trip_members table)."""
+"""Trip membership: member list, invitations, accept/decline/revoke, leaving a trip with the
+Q-01 blocker check (FR-01, FR-03). Owner: Ramazan Emre Özkaya (trip_members table)."""
 
 import hashlib
 import secrets
@@ -6,7 +7,7 @@ import secrets
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from psycopg import errors
 
-from app.db import UserError, error_message, execute, lock_trip, one, query, transaction
+from app.db import Row, UserError, error_message, execute, lock_trip, one, query, transaction
 from app.security import current_user_id, load_trip, login_required, require_organizer
 from app.validation import required_text
 
@@ -80,6 +81,67 @@ RESET_REINVITATION_SQL = """
     WHERE trip_id = %s AND user_id = %s AND membership_status = 'invited'
 """
 
+# Q-01 (Ramazan): trips that block a user from leaving or closing the account. The user's
+# balance per trip is the sum of four movements (paid +, own share -, confirmed payment sent +,
+# confirmed payment received -). A trip blocks if the balance is not zero, a payment involving
+# the user is still pending, or the user is its organizer. Empty result = the user may leave.
+# psql version: db/queries/q01_departure_blockers.sql
+DEPARTURE_BLOCKERS_SQL = """
+    WITH movements AS (
+        SELECT e.trip_id, e.amount AS delta
+        FROM expenses AS e
+        WHERE e.payer_user_id = %(user_id)s
+        UNION ALL
+        SELECT e.trip_id, -s.share_amount
+        FROM expense_shares AS s
+        JOIN expenses AS e ON e.expense_id = s.expense_id
+        WHERE s.user_id = %(user_id)s
+        UNION ALL
+        SELECT st.trip_id, st.amount
+        FROM settlements AS st
+        JOIN settlement_confirmations AS c ON c.settlement_id = st.settlement_id
+        WHERE st.sender_user_id = %(user_id)s AND c.confirmation_status = 'confirmed'
+        UNION ALL
+        SELECT st.trip_id, -st.amount
+        FROM settlements AS st
+        JOIN settlement_confirmations AS c ON c.settlement_id = st.settlement_id
+        WHERE st.recipient_user_id = %(user_id)s AND c.confirmation_status = 'confirmed'
+    ),
+    balances AS (
+        SELECT trip_id, sum(delta) AS balance
+        FROM movements
+        GROUP BY trip_id
+    ),
+    checks AS (
+        SELECT t.trip_id, t.name,
+               coalesce(b.balance, 0) AS balance,
+               EXISTS (
+                   SELECT 1
+                   FROM settlements AS st
+                   JOIN settlement_confirmations AS c ON c.settlement_id = st.settlement_id
+                   WHERE st.trip_id = t.trip_id AND c.confirmation_status = 'pending'
+                     AND %(user_id)s IN (st.sender_user_id, st.recipient_user_id)
+               ) AS has_pending,
+               (t.organizer_user_id = %(user_id)s) AS is_organizer
+        FROM trip_members AS m
+        JOIN trips AS t ON t.trip_id = m.trip_id
+        LEFT JOIN balances AS b ON b.trip_id = m.trip_id
+        WHERE m.user_id = %(user_id)s AND m.membership_status = 'active'
+          AND (%(trip_id)s::integer IS NULL OR m.trip_id = %(trip_id)s::integer)
+    )
+    SELECT trip_id, name, balance, has_pending, is_organizer
+    FROM checks
+    WHERE balance <> 0 OR has_pending OR is_organizer
+    ORDER BY trip_id
+"""
+
+LEAVE_TRIP_SQL = """
+    UPDATE trip_members
+    SET membership_status = 'departed', departed_at = now()
+    WHERE trip_id = %s AND user_id = %s AND membership_status = 'active'
+"""
+
+
 def hash_token(token: str) -> str:
     """Only the SHA-256 of an invitation token is stored, so a database leak reveals no usable link."""
     return hashlib.sha256(token.encode()).hexdigest()
@@ -113,12 +175,17 @@ def lock_trip_for_invitee(trip_id: int) -> None:
         abort(404)
 
 
+def departure_blockers(user_id: int, trip_id: int | None) -> list[Row]:
+    return query(DEPARTURE_BLOCKERS_SQL, {"user_id": user_id, "trip_id": trip_id})
+
+
 @bp.get("/trips/<int:trip_id>/members")
 @login_required
 def list_members(trip_id: int):
     trip = load_trip(trip_id)
     members = query(MEMBERS_SQL, (trip_id,))
-    return render_template("members/list.html", trip=trip, members=members)
+    blockers = departure_blockers(current_user_id(), trip_id)
+    return render_template("members/list.html", trip=trip, members=members, blockers=blockers)
 
 
 @bp.post("/trips/<int:trip_id>/members/invite")
@@ -193,4 +260,30 @@ def respond_invitation(trip_id: int):
         flash(respond(trip_id, current_user_id(), request.form.get("action", "")), "success")
     except UserError as exc:
         flash(error_message(exc), "error")
+    return redirect(url_for("trips.index"))
+
+
+@bp.post("/trips/<int:trip_id>/leave")
+@login_required
+def leave(trip_id: int):
+    load_trip(trip_id)
+    try:
+        with transaction():
+            lock_trip(trip_id, current_user_id())
+            blockers = departure_blockers(current_user_id(), trip_id)
+            if blockers:
+                b = blockers[0]
+                reasons = []
+                if b["is_organizer"]:
+                    reasons.append("you are the organizer")
+                if b["balance"] != 0:
+                    reasons.append(f"your balance is {b['balance']}")
+                if b["has_pending"]:
+                    reasons.append("a payment involving you is still pending")
+                raise UserError("You cannot leave yet: " + ", ".join(reasons) + ".")
+            execute(LEAVE_TRIP_SQL, (trip_id, current_user_id()))
+    except UserError as exc:
+        flash(error_message(exc), "error")
+        return redirect(url_for("members.list_members", trip_id=trip_id))
+    flash("You left the trip.", "success")
     return redirect(url_for("trips.index"))

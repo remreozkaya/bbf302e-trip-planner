@@ -28,4 +28,18 @@
       <button>Create invitation</button>
     </form>
   {% endif %}
+
+  <h2>Leaving this trip (Q-01)</h2>
+  {% if blockers %}
+    {% set b = blockers[0] %}
+    <p>You cannot leave yet:</p>
+    <ul>
+      {% if b.is_organizer %}<li>you are the organizer (transfer the role first)</li>{% endif %}
+      {% if b.balance != 0 %}<li>your balance is {{ b.balance }} {{ trip.currency }} (settle up first)</li>{% endif %}
+      {% if b.has_pending %}<li>a payment involving you is waiting for confirmation</li>{% endif %}
+    </ul>
+  {% else %}
+    <p>Your balance is zero and nothing is pending, so you can leave.</p>
+    {{ post_button(url_for('members.leave', trip_id=trip.trip_id), 'Leave trip', confirm='Leave this trip?', css='danger') }}
+  {% endif %}
 {% endblock %}
