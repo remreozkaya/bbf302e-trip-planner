@@ -21,13 +21,18 @@
       <select name="currency">{{ options(currencies, form.currency) }}</select>
     </label>
     {% if trip %}
+      {# The resubmitted form may leave these out, so fall back to the trip's current values. #}
+      {% set organizer_id = (form.get('organizer_user_id') or trip.organizer_user_id) | int %}
       <label>Organizer
         <select name="organizer_user_id">
           {% for m in members %}
             <option value="{{ m.user_id }}"
-              {{ 'selected' if m.user_id == (form.organizer_user_id | int) }}>{{ m.display_name }}</option>
+              {{ 'selected' if m.user_id == organizer_id }}>{{ m.display_name }}</option>
           {% endfor %}
         </select>
+      </label>
+      <label>Status
+        <select name="trip_status">{{ options(statuses, form.get('trip_status') or trip.trip_status) }}</select>
       </label>
       {% if trip.has_financial_history %}
         <p class="muted">This trip has financial records, so its currency can no longer be changed.</p>

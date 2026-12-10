@@ -4,7 +4,7 @@ Owner: Yusuf Kerem Bayraktar (reservations table)."""
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from psycopg import errors
 
-from app.db import Row, UserError, error_message, execute, one, query
+from app.db import Row, UserError, error_message, execute, lock_trip, one, query, transaction
 from app.security import current_user_id, load_trip, login_required
 from app.validation import Form, choice, optional_datetime, required_datetime, required_text, text
 
@@ -107,34 +107,44 @@ def load_reservation(trip: Row, reservation_id: int, for_change: bool) -> Row:
 
 
 def form_page(trip: Row, reservation: Row | None, form: object, status_code: int = 200):
+    action = (url_for("reservations.edit", trip_id=trip["trip_id"], reservation_id=reservation["reservation_id"])
+              if reservation else url_for("reservations.list_reservations", trip_id=trip["trip_id"]))
     page = render_template("reservations/form.html", trip=trip, reservation=reservation,
-                           form=form, types=TYPES, statuses=STATUSES)
+                           form=form, action=action, types=TYPES, statuses=STATUSES)
     return (page, status_code) if status_code != 200 else page
 
 
-@bp.get("/trips/<int:trip_id>/reservations")
+@bp.route("/trips/<int:trip_id>/reservations", methods=["GET", "POST"])
 @login_required
 def list_reservations(trip_id: int):
     trip = load_trip(trip_id)
-    reservations = query(RESERVATIONS_SQL, {"trip_id": trip_id})
-    return render_template("reservations/list.html", trip=trip, reservations=reservations)
+    if request.method == "POST":
+        return add_reservation(trip)
+    return render_template("reservations/list.html", trip=trip,
+                           reservations=query(RESERVATIONS_SQL, {"trip_id": trip_id}),
+                           overlaps=query(OVERLAPS_SQL, {"trip_id": trip_id}))
 
 
-@bp.route("/trips/<int:trip_id>/reservations/new", methods=["GET", "POST"])
-@login_required
-def create(trip_id: int):
-    trip = load_trip(trip_id)
-    if request.method == "GET":
-        return form_page(trip, None, {"reservation_type": "accommodation", "reservation_status": "pending"})
+def add_reservation(trip: Row):
     try:
         fields = reservation_fields(request.form)
-        new = one(INSERT_SQL, {**fields, "trip_id": trip_id, "user_id": current_user_id()})
-        assert new is not None
+        with transaction():
+            lock_trip(trip["trip_id"], current_user_id())  # also refuses writes to an archived trip
+            new = one(INSERT_SQL, {**fields, "trip_id": trip["trip_id"], "user_id": current_user_id()})
+            assert new is not None
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
         return form_page(trip, None, request.form, 400)
     flash("Reservation added.", "success")
-    return redirect(url_for("reservations.detail", trip_id=trip_id, reservation_id=new["reservation_id"]))
+    return redirect(url_for("reservations.detail", trip_id=trip["trip_id"],
+                            reservation_id=new["reservation_id"]))
+
+
+@bp.get("/trips/<int:trip_id>/reservations/new")
+@login_required
+def create(trip_id: int):
+    trip = load_trip(trip_id)
+    return form_page(trip, None, {"reservation_type": "accommodation", "reservation_status": "pending"})
 
 
 @bp.get("/trips/<int:trip_id>/reservations/<int:reservation_id>")
@@ -156,7 +166,9 @@ def edit(trip_id: int, reservation_id: int):
         return form_page(trip, reservation, reservation)
     try:
         fields = reservation_fields(request.form)
-        execute(UPDATE_SQL, {**fields, "reservation_id": reservation_id, "trip_id": trip_id})
+        with transaction():
+            lock_trip(trip_id, current_user_id())
+            execute(UPDATE_SQL, {**fields, "reservation_id": reservation_id, "trip_id": trip_id})
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
         return form_page(trip, reservation, request.form, 400)
@@ -169,14 +181,12 @@ def edit(trip_id: int, reservation_id: int):
 def delete(trip_id: int, reservation_id: int):
     trip = load_trip(trip_id)
     load_reservation(trip, reservation_id, for_change=True)
-    execute(DELETE_SQL, (reservation_id, trip_id))
+    try:
+        with transaction():
+            lock_trip(trip_id, current_user_id())
+            execute(DELETE_SQL, (reservation_id, trip_id))
+    except UserError as exc:
+        flash(error_message(exc), "error")
+        return redirect(url_for("reservations.detail", trip_id=trip_id, reservation_id=reservation_id))
     flash("Reservation deleted.", "success")
     return redirect(url_for("reservations.list_reservations", trip_id=trip_id))
-
-
-@bp.get("/trips/<int:trip_id>/reports/overlaps")
-@login_required
-def overlap_report(trip_id: int):
-    trip = load_trip(trip_id)
-    rows = query(OVERLAPS_SQL, {"trip_id": trip_id})
-    return render_template("reservations/overlaps.html", trip=trip, rows=rows)

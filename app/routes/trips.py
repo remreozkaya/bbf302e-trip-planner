@@ -3,7 +3,7 @@ Owner: Yusuf Kerem Bayraktar (trips table)."""
 
 from datetime import date
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 from psycopg import errors
 
 from app.db import Row, UserError, error_message, execute, one, query, transaction
@@ -13,6 +13,7 @@ from app.validation import Form, choice, date_value, int_value, required_text
 bp = Blueprint("trips", __name__)
 
 CURRENCIES = ("TRY", "EUR", "USD")
+STATUSES = ("active", "archived")
 
 MY_TRIPS_SQL = """
     SELECT t.trip_id, t.name, t.destination, t.start_date, t.end_date, t.currency, t.trip_status,
@@ -124,11 +125,10 @@ INSERT_ORGANIZER_SQL = """
 UPDATE_TRIP_SQL = """
     UPDATE trips
     SET name = %(name)s, destination = %(destination)s, start_date = %(start_date)s,
-        end_date = %(end_date)s, currency = %(currency)s, organizer_user_id = %(organizer_user_id)s
+        end_date = %(end_date)s, currency = %(currency)s, trip_status = %(trip_status)s,
+        organizer_user_id = %(organizer_user_id)s
     WHERE trip_id = %(trip_id)s
 """
-
-SET_STATUS_SQL = "UPDATE trips SET trip_status = %s WHERE trip_id = %s"
 
 DELETE_TRIP_SQL = "DELETE FROM trips WHERE trip_id = %s"
 
@@ -141,31 +141,46 @@ ACTIVE_MEMBERS_SQL = """
 """
 
 
-def trip_fields(form: Form, organizer_user_id: int) -> dict[str, object]:
+def trip_fields(form: Form, trip: Row | None) -> dict[str, object]:
     start = date_value(form, "start_date", "Start date")
     end = date_value(form, "end_date", "End date")
     if end < start:
         raise UserError("The end date cannot be before the start date.")
-    return {
+    fields: dict[str, object] = {
         "name": required_text(form, "name", "Trip name", 100),
         "destination": required_text(form, "destination", "Destination", 120),
         "start_date": start,
         "end_date": end,
         "currency": choice(form, "currency", "Currency", CURRENCIES),
-        "organizer_user_id": organizer_user_id,
     }
+    if trip is None:
+        return fields
+    # Organizer and status keep their current value when the form does not send them.
+    organizer = form.get("organizer_user_id")
+    organizer_id = int_value(organizer, "organizer") if organizer else trip["organizer_user_id"]
+    if organizer_id != trip["organizer_user_id"] and organizer_id not in active_member_ids(trip["trip_id"]):
+        raise UserError("The organizer must be an active member of the trip.")
+    status = form.get("trip_status")
+    fields["organizer_user_id"] = organizer_id
+    fields["trip_status"] = choice(form, "trip_status", "Status", STATUSES) if status else trip["trip_status"]
+    return fields
+
+
+def active_member_ids(trip_id: int) -> set[int]:
+    return {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}
 
 
 def form_page(trip: Row | None, form: object, status_code: int = 200):
     members = query(ACTIVE_MEMBERS_SQL, (trip["trip_id"],)) if trip else []
     page = render_template("trips/form.html", trip=trip, form=form, members=members,
-                           currencies=CURRENCIES)
+                           currencies=CURRENCIES, statuses=STATUSES)
     return (page, status_code) if status_code != 200 else page
 
 
 @bp.get("/")
-@login_required
 def index():
+    if g.user is None:
+        return render_template("trips/welcome.html")
     trips = query(MY_TRIPS_SQL, {"user_id": current_user_id()})
     return render_template("trips/list.html", trips=trips, today=date.today())
 
@@ -176,7 +191,7 @@ def create():
     if request.method == "GET":
         return form_page(None, {"currency": "TRY"})
     try:
-        fields = trip_fields(request.form, current_user_id())
+        fields = trip_fields(request.form, None)
         # The trip and its organizer membership belong together: one transaction, one COMMIT.
         with transaction():
             new = one(INSERT_TRIP_SQL, {**fields, "user_id": current_user_id()})
@@ -205,26 +220,13 @@ def edit(trip_id: int):
     if request.method == "GET":
         return form_page(trip, trip)
     try:
-        new_organizer = int_value(request.form.get("organizer_user_id"), "organizer")
-        if new_organizer not in {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}:
-            raise UserError("The organizer must be an active member of the trip.")
-        fields = trip_fields(request.form, new_organizer)
+        fields = trip_fields(request.form, trip)
         # A trip with financial history keeps its currency: a trigger rejects the change.
         execute(UPDATE_TRIP_SQL, {**fields, "trip_id": trip_id})
     except (UserError, errors.IntegrityError, errors.RaiseException) as exc:
         flash(error_message(exc), "error")
         return form_page(trip, request.form, 400)
     flash("Trip updated.", "success")
-    return redirect(url_for("trips.overview", trip_id=trip_id))
-
-
-@bp.post("/trips/<int:trip_id>/archive")
-@login_required
-def archive(trip_id: int):
-    trip = load_trip(trip_id)
-    require_organizer(trip)
-    execute(SET_STATUS_SQL, ("archived", trip_id))
-    flash("Trip archived.", "success")
     return redirect(url_for("trips.overview", trip_id=trip_id))
 
 

@@ -40,11 +40,7 @@
   {% if g.trip.is_organizer %}
     <h3>Organizer actions</h3>
     <p class="actions">
-      <a href="{{ url_for('trips.edit', trip_id=g.trip.trip_id) }}">Edit trip</a>
-      {% if g.trip.trip_status == 'active' %}
-        {{ post_button(url_for('trips.archive', trip_id=g.trip.trip_id), 'Archive trip',
-                       'Archive this trip?') }}
-      {% endif %}
+      <a href="{{ url_for('trips.edit', trip_id=g.trip.trip_id) }}">Edit trip or archive it</a>
       {{ post_button(url_for('trips.delete', trip_id=g.trip.trip_id), 'Delete trip',
                      'Delete this trip and its activities and reservations?', 'danger') }}
     </p>

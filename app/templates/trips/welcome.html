@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+  <h2>Plan a trip together</h2>
+  <p>Share a trip with your friends: vote on activities, keep the reservations in one place
+    and split the costs so everybody knows who owes what.</p>
+  <p class="actions">
+    {% if nav_url('auth.login') %}<a href="{{ nav_url('auth.login') }}">Log in</a>{% endif %}
+    {% if nav_url('auth.register') %}<a href="{{ nav_url('auth.register') }}">Create an account</a>{% endif %}
+  </p>
+{% endblock %}

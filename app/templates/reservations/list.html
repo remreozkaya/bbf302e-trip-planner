@@ -3,10 +3,29 @@
 {% block title %}Reservations · {{ trip.name }}{% endblock %}
 {% block content %}
   <h2>Reservations</h2>
-  <p class="actions">
-    <a href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">+ Add a reservation</a>
-    <a href="{{ url_for('reservations.overlap_report', trip_id=trip.trip_id) }}">Q-07 overlap review</a>
-  </p>
+
+  <h3>Overlapping confirmed reservations <span class="muted">(Q-07)</span></h3>
+  <p class="muted">Flagged for review, not errors: two rooms for different travellers may overlap
+    on purpose. A booking that ends exactly when the next one starts does not count.</p>
+  <table>
+    <tr><th>Type</th><th>Reservation</th><th>Overlaps with</th><th>From</th><th>Until</th></tr>
+    {% for row in overlaps %}
+      <tr>
+        <td>{{ row.reservation_type }}</td>
+        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.first_id) }}">{{ row.first_title }}</a>
+          <span class="muted">{{ row.first_created_by }}</span></td>
+        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.second_id) }}">{{ row.second_title }}</a>
+          <span class="muted">{{ row.second_created_by }}</span></td>
+        <td>{{ dt(row.overlap_starts) }}</td>
+        <td>{{ dt(row.overlap_ends) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">Nothing to review.</td></tr>
+    {% endfor %}
+  </table>
+
+  <h3>All reservations</h3>
+  <p><a href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">+ Add a reservation</a></p>
   <table>
     <tr><th>Starts</th><th>Ends</th><th>Type</th><th>Title</th><th>Provider</th>
         <th>Reference</th><th>Status</th><th>Added by</th></tr>
