@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import dt %}
+{% block title %}Overlap review · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>Overlapping reservations <span class="muted">(Q-07)</span></h2>
+  <p class="muted">Confirmed reservations of the same type whose periods overlap. These are
+    flagged for review, not errors: two rooms for different travellers may overlap on purpose.
+    A booking that ends exactly when the next one starts does not count.</p>
+  <table>
+    <tr><th>Type</th><th>Reservation</th><th>Overlaps with</th><th>From</th><th>Until</th></tr>
+    {% for row in rows %}
+      <tr>
+        <td>{{ row.reservation_type }}</td>
+        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.first_id) }}">{{ row.first_title }}</a>
+          <span class="muted">{{ row.first_provider or '' }} · {{ row.first_created_by }}</span></td>
+        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.second_id) }}">{{ row.second_title }}</a>
+          <span class="muted">{{ row.second_provider or '' }} · {{ row.second_created_by }}</span></td>
+        <td>{{ dt(row.overlap_starts) }}</td>
+        <td>{{ dt(row.overlap_ends) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No overlapping confirmed reservations.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}

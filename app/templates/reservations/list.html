@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import dt %}
+{% block title %}Reservations · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>Reservations</h2>
+  <p class="actions">
+    <a href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">+ Add a reservation</a>
+    <a href="{{ url_for('reservations.overlap_report', trip_id=trip.trip_id) }}">Q-07 overlap review</a>
+  </p>
+  <table>
+    <tr><th>Starts</th><th>Ends</th><th>Type</th><th>Title</th><th>Provider</th>
+        <th>Reference</th><th>Status</th><th>Added by</th></tr>
+    {% for r in reservations %}
+      <tr>
+        <td>{{ dt(r.starts_at) }}</td>
+        <td>{{ dt(r.ends_at) }}</td>
+        <td>{{ r.reservation_type }}</td>
+        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=r.reservation_id) }}">{{ r.title }}</a></td>
+        <td>{{ r.provider or '–' }}</td>
+        <td>{{ r.booking_reference or '–' }}</td>
+        <td><span class="badge">{{ r.reservation_status }}</span></td>
+        <td>{{ r.created_by }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">No reservations yet.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}

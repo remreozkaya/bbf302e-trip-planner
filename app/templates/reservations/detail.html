@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import dt, post_button %}
+{% block title %}{{ reservation.title }} · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>{{ reservation.title }} <span class="badge">{{ reservation.reservation_status }}</span></h2>
+  <table>
+    <tr><th>Type</th><td>{{ reservation.reservation_type }}</td></tr>
+    <tr><th>Provider</th><td>{{ reservation.provider or '–' }}</td></tr>
+    <tr><th>Booking reference</th><td>{{ reservation.booking_reference or '–' }}</td></tr>
+    <tr><th>Starts</th><td>{{ dt(reservation.starts_at) }}</td></tr>
+    <tr><th>Ends</th><td>{{ dt(reservation.ends_at) }}</td></tr>
+    <tr><th>Added by</th><td>{{ reservation.created_by }}</td></tr>
+    <tr><th>Created</th><td>{{ dt(reservation.created_at) }}</td></tr>
+    <tr><th>Last updated</th><td>{{ dt(reservation.updated_at) }}</td></tr>
+  </table>
+  <p class="actions">
+    <a href="{{ url_for('reservations.list_reservations', trip_id=trip.trip_id) }}">Back to reservations</a>
+    {% if can_change %}
+      <a href="{{ url_for('reservations.edit', trip_id=trip.trip_id, reservation_id=reservation.reservation_id) }}">Edit</a>
+      {{ post_button(url_for('reservations.delete', trip_id=trip.trip_id, reservation_id=reservation.reservation_id),
+                     'Delete', 'Delete this reservation?', 'danger') }}
+    {% endif %}
+  </p>
+{% endblock %}

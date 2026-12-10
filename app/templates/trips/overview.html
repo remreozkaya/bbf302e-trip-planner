@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, dt, post_button %}
+{% block title %}Overview · {{ g.trip.name }}{% endblock %}
+{% block content %}
+  <h2>Dashboard <span class="muted">(Q-03)</span></h2>
+  <div class="panels">
+    <section>
+      <h3>Members</h3>
+      <p class="big">{{ dashboard.active_members }}</p>
+      <p class="muted">active · {{ dashboard.open_invitations }} open invitation(s)</p>
+      <p class="muted">Organizer: {{ dashboard.organizer }}</p>
+    </section>
+    <section>
+      <h3>Upcoming activities</h3>
+      <p class="big">{{ dashboard.activities_ahead }}</p>
+      <p class="muted">{{ dashboard.next_activity or 'Nothing scheduled ahead' }}</p>
+      <p class="muted">{{ dt(dashboard.next_activity_at) }}</p>
+    </section>
+    <section>
+      <h3>Reservations</h3>
+      <p class="big">{{ dashboard.reservations }}</p>
+      <p class="muted">{{ dashboard.reservations_confirmed }} confirmed ·
+        {{ dashboard.reservations_pending }} pending ·
+        {{ dashboard.reservations_cancelled }} cancelled</p>
+      <p><a href="{{ url_for('reservations.list_reservations', trip_id=g.trip.trip_id) }}">Open reservations</a></p>
+    </section>
+    <section>
+      <h3>Spending</h3>
+      <p class="big">{{ money(dashboard.total_spent, dashboard.currency) }}</p>
+      <p class="muted">{{ dashboard.spending_by_category or 'No expenses yet' }}</p>
+    </section>
+    <section>
+      <h3>Payments</h3>
+      <p class="big">{{ money(dashboard.payments_confirmed, dashboard.currency) }}</p>
+      <p class="muted">confirmed · {{ money(dashboard.payments_pending, dashboard.currency) }} pending
+        · {{ dashboard.payments_rejected }} rejected</p>
+    </section>
+  </div>
+
+  {% if g.trip.is_organizer %}
+    <h3>Organizer actions</h3>
+    <p class="actions">
+      <a href="{{ url_for('trips.edit', trip_id=g.trip.trip_id) }}">Edit trip</a>
+      {% if g.trip.trip_status == 'active' %}
+        {{ post_button(url_for('trips.archive', trip_id=g.trip.trip_id), 'Archive trip',
+                       'Archive this trip?') }}
+      {% endif %}
+      {{ post_button(url_for('trips.delete', trip_id=g.trip.trip_id), 'Delete trip',
+                     'Delete this trip and its activities and reservations?', 'danger') }}
+    </p>
+  {% endif %}
+{% endblock %}

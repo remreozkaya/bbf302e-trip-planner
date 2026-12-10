@@ -1,9 +1,244 @@
 """Trips: my trips, create, dashboard (Q-03), edit/archive, delete (FR-04, FR-10).
-Owner: Yusuf Kerem Bayraktar (trips table).
+Owner: Yusuf Kerem Bayraktar (trips table)."""
 
-Placeholder: the owner adds the routes in their own pull request.
-"""
+from datetime import date
 
-from flask import Blueprint
+from flask import Blueprint, flash, redirect, render_template, request, url_for
+from psycopg import errors
+
+from app.db import Row, UserError, error_message, execute, one, query, transaction
+from app.security import current_user_id, load_trip, login_required, require_organizer
+from app.validation import Form, choice, date_value, int_value, required_text
 
 bp = Blueprint("trips", __name__)
+
+CURRENCIES = ("TRY", "EUR", "USD")
+
+MY_TRIPS_SQL = """
+    SELECT t.trip_id, t.name, t.destination, t.start_date, t.end_date, t.currency, t.trip_status,
+           (t.organizer_user_id = %(user_id)s) AS is_organizer,
+           count(*) FILTER (WHERE everyone.membership_status = 'active') AS active_members
+    FROM trips AS t
+    JOIN trip_members AS mine
+      ON mine.trip_id = t.trip_id AND mine.user_id = %(user_id)s
+     AND mine.membership_status = 'active'
+    LEFT JOIN trip_members AS everyone ON everyone.trip_id = t.trip_id
+    GROUP BY t.trip_id
+    ORDER BY t.start_date DESC, t.trip_id DESC
+"""
+
+# Q-03 (Yusuf): the whole trip dashboard in one statement. Every panel is aggregated to one
+# row per trip before the joins, so no panel multiplies another's totals, and all panels read
+# the same snapshot. psql version: db/queries/q03_trip_dashboard.sql
+DASHBOARD_SQL = """
+    WITH members AS (
+        SELECT trip_id,
+               count(*) FILTER (WHERE membership_status = 'active') AS active_members,
+               count(*) FILTER (WHERE membership_status = 'invited') AS open_invitations
+        FROM trip_members
+        WHERE trip_id = %(trip_id)s
+        GROUP BY trip_id
+    ),
+    upcoming AS (
+        SELECT trip_id,
+               count(*) AS scheduled_ahead,
+               (array_agg(title ORDER BY starts_at))[1] AS next_title,
+               min(starts_at) AS next_start
+        FROM activities
+        WHERE trip_id = %(trip_id)s AND activity_status = 'scheduled' AND starts_at >= now()
+        GROUP BY trip_id
+    ),
+    reservation_states AS (
+        SELECT trip_id,
+               count(*) AS total,
+               count(*) FILTER (WHERE reservation_status = 'confirmed') AS confirmed,
+               count(*) FILTER (WHERE reservation_status = 'pending') AS pending,
+               count(*) FILTER (WHERE reservation_status = 'cancelled') AS cancelled
+        FROM reservations
+        WHERE trip_id = %(trip_id)s
+        GROUP BY trip_id
+    ),
+    category_totals AS (
+        SELECT trip_id, category, sum(amount) AS category_total
+        FROM expenses
+        WHERE trip_id = %(trip_id)s
+        GROUP BY trip_id, category
+    ),
+    spending AS (
+        SELECT trip_id,
+               sum(category_total) AS total_spent,
+               string_agg(category || ' ' || to_char(category_total, 'FM999999990.00'),
+                          ', ' ORDER BY category_total DESC, category) AS by_category
+        FROM category_totals
+        GROUP BY trip_id
+    ),
+    payments AS (
+        SELECT s.trip_id,
+               sum(s.amount) FILTER (WHERE c.confirmation_status = 'confirmed') AS confirmed_total,
+               sum(s.amount) FILTER (WHERE c.confirmation_status = 'pending') AS pending_total,
+               count(*) FILTER (WHERE c.confirmation_status = 'rejected') AS rejected_count
+        FROM settlements AS s
+        JOIN settlement_confirmations AS c USING (settlement_id)
+        WHERE s.trip_id = %(trip_id)s
+        GROUP BY s.trip_id
+    )
+    SELECT t.name, t.destination, t.start_date, t.end_date, t.currency, t.trip_status,
+           organizer.display_name AS organizer,
+           coalesce(m.active_members, 0) AS active_members,
+           coalesce(m.open_invitations, 0) AS open_invitations,
+           coalesce(u.scheduled_ahead, 0) AS activities_ahead,
+           u.next_title AS next_activity,
+           u.next_start AS next_activity_at,
+           coalesce(r.total, 0) AS reservations,
+           coalesce(r.confirmed, 0) AS reservations_confirmed,
+           coalesce(r.pending, 0) AS reservations_pending,
+           coalesce(r.cancelled, 0) AS reservations_cancelled,
+           coalesce(sp.total_spent, 0) AS total_spent,
+           sp.by_category AS spending_by_category,
+           coalesce(p.confirmed_total, 0) AS payments_confirmed,
+           coalesce(p.pending_total, 0) AS payments_pending,
+           coalesce(p.rejected_count, 0) AS payments_rejected
+    FROM trips AS t
+    JOIN users AS organizer ON organizer.user_id = t.organizer_user_id
+    LEFT JOIN members AS m USING (trip_id)
+    LEFT JOIN upcoming AS u USING (trip_id)
+    LEFT JOIN reservation_states AS r USING (trip_id)
+    LEFT JOIN spending AS sp USING (trip_id)
+    LEFT JOIN payments AS p USING (trip_id)
+    WHERE t.trip_id = %(trip_id)s
+"""
+
+INSERT_TRIP_SQL = """
+    INSERT INTO trips (organizer_user_id, name, destination, start_date, end_date, currency)
+    VALUES (%(user_id)s, %(name)s, %(destination)s, %(start_date)s, %(end_date)s, %(currency)s)
+    RETURNING trip_id
+"""
+
+# The organizer FK is DEFERRABLE INITIALLY DEFERRED, so the trip row may be inserted before
+# the membership it points to; the database checks the pair at COMMIT.
+INSERT_ORGANIZER_SQL = """
+    INSERT INTO trip_members (trip_id, user_id, membership_status, joined_at)
+    VALUES (%s, %s, 'active', now())
+"""
+
+UPDATE_TRIP_SQL = """
+    UPDATE trips
+    SET name = %(name)s, destination = %(destination)s, start_date = %(start_date)s,
+        end_date = %(end_date)s, currency = %(currency)s, organizer_user_id = %(organizer_user_id)s
+    WHERE trip_id = %(trip_id)s
+"""
+
+SET_STATUS_SQL = "UPDATE trips SET trip_status = %s WHERE trip_id = %s"
+
+DELETE_TRIP_SQL = "DELETE FROM trips WHERE trip_id = %s"
+
+ACTIVE_MEMBERS_SQL = """
+    SELECT u.user_id, u.display_name
+    FROM trip_members AS m
+    JOIN users AS u ON u.user_id = m.user_id
+    WHERE m.trip_id = %s AND m.membership_status = 'active'
+    ORDER BY u.display_name
+"""
+
+
+def trip_fields(form: Form, organizer_user_id: int) -> dict[str, object]:
+    start = date_value(form, "start_date", "Start date")
+    end = date_value(form, "end_date", "End date")
+    if end < start:
+        raise UserError("The end date cannot be before the start date.")
+    return {
+        "name": required_text(form, "name", "Trip name", 100),
+        "destination": required_text(form, "destination", "Destination", 120),
+        "start_date": start,
+        "end_date": end,
+        "currency": choice(form, "currency", "Currency", CURRENCIES),
+        "organizer_user_id": organizer_user_id,
+    }
+
+
+def form_page(trip: Row | None, form: object, status_code: int = 200):
+    members = query(ACTIVE_MEMBERS_SQL, (trip["trip_id"],)) if trip else []
+    page = render_template("trips/form.html", trip=trip, form=form, members=members,
+                           currencies=CURRENCIES)
+    return (page, status_code) if status_code != 200 else page
+
+
+@bp.get("/")
+@login_required
+def index():
+    trips = query(MY_TRIPS_SQL, {"user_id": current_user_id()})
+    return render_template("trips/list.html", trips=trips, today=date.today())
+
+
+@bp.route("/trips/new", methods=["GET", "POST"])
+@login_required
+def create():
+    if request.method == "GET":
+        return form_page(None, {"currency": "TRY"})
+    try:
+        fields = trip_fields(request.form, current_user_id())
+        # The trip and its organizer membership belong together: one transaction, one COMMIT.
+        with transaction():
+            new = one(INSERT_TRIP_SQL, {**fields, "user_id": current_user_id()})
+            assert new is not None
+            execute(INSERT_ORGANIZER_SQL, (new["trip_id"], current_user_id()))
+    except (UserError, errors.IntegrityError) as exc:
+        flash(error_message(exc), "error")
+        return form_page(None, request.form, 400)
+    flash("Trip created.", "success")
+    return redirect(url_for("trips.overview", trip_id=new["trip_id"]))
+
+
+@bp.get("/trips/<int:trip_id>")
+@login_required
+def overview(trip_id: int):
+    load_trip(trip_id)
+    dashboard = one(DASHBOARD_SQL, {"trip_id": trip_id})
+    return render_template("trips/overview.html", dashboard=dashboard)
+
+
+@bp.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])
+@login_required
+def edit(trip_id: int):
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    if request.method == "GET":
+        return form_page(trip, trip)
+    try:
+        new_organizer = int_value(request.form.get("organizer_user_id"), "organizer")
+        if new_organizer not in {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}:
+            raise UserError("The organizer must be an active member of the trip.")
+        fields = trip_fields(request.form, new_organizer)
+        # A trip with financial history keeps its currency: a trigger rejects the change.
+        execute(UPDATE_TRIP_SQL, {**fields, "trip_id": trip_id})
+    except (UserError, errors.IntegrityError, errors.RaiseException) as exc:
+        flash(error_message(exc), "error")
+        return form_page(trip, request.form, 400)
+    flash("Trip updated.", "success")
+    return redirect(url_for("trips.overview", trip_id=trip_id))
+
+
+@bp.post("/trips/<int:trip_id>/archive")
+@login_required
+def archive(trip_id: int):
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    execute(SET_STATUS_SQL, ("archived", trip_id))
+    flash("Trip archived.", "success")
+    return redirect(url_for("trips.overview", trip_id=trip_id))
+
+
+@bp.post("/trips/<int:trip_id>/delete")
+@login_required
+def delete(trip_id: int):
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    try:
+        # Planning rows cascade; a trip that has ever had an expense or a payment is
+        # rejected by the trips_protect_finance trigger and must be archived instead.
+        execute(DELETE_TRIP_SQL, (trip_id,))
+    except errors.Error as exc:
+        flash(error_message(exc), "error")
+        return redirect(url_for("trips.overview", trip_id=trip_id))
+    flash("Trip deleted.", "success")
+    return redirect(url_for("trips.index"))

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options %}
+{% block title %}{{ 'Edit trip' if trip else 'New trip' }}{% endblock %}
+{% block content %}
+  <h2>{{ 'Edit trip' if trip else 'New trip' }}</h2>
+  <form method="post">
+    {{ csrf_field() }}
+    <label>Trip name
+      <input name="name" maxlength="100" required value="{{ form.name or '' }}">
+    </label>
+    <label>Destination
+      <input name="destination" maxlength="120" required value="{{ form.destination or '' }}">
+    </label>
+    <label>Start date
+      <input type="date" name="start_date" required value="{{ form.start_date or '' }}">
+    </label>
+    <label>End date
+      <input type="date" name="end_date" required value="{{ form.end_date or '' }}">
+    </label>
+    <label>Currency
+      <select name="currency">{{ options(currencies, form.currency) }}</select>
+    </label>
+    {% if trip %}
+      <label>Organizer
+        <select name="organizer_user_id">
+          {% for m in members %}
+            <option value="{{ m.user_id }}"
+              {{ 'selected' if m.user_id == (form.organizer_user_id | int) }}>{{ m.display_name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% if trip.has_financial_history %}
+        <p class="muted">This trip has financial records, so its currency can no longer be changed.</p>
+      {% endif %}
+    {% endif %}
+    <button>{{ 'Save changes' if trip else 'Create trip' }}</button>
+    {% if trip %}<a href="{{ url_for('trips.overview', trip_id=trip.trip_id) }}">Cancel</a>{% endif %}
+  </form>
+{% endblock %}
