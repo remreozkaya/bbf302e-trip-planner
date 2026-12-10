@@ -2,6 +2,7 @@
 Owner: Efe Arda Demir (expenses, expense_shares)."""
 
 from decimal import Decimal
+from typing import cast
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from psycopg import errors
@@ -207,6 +208,14 @@ def active_member_ids(trip_id: int) -> set[int]:
     return {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}
 
 
+def ensure_people_still_active(trip_id: int, fields: dict[str, object],
+                               shares: list[tuple[int, Decimal]]) -> None:
+    """Re-check the form's people after lock_trip(): someone may have left since the form was parsed."""
+    people = {cast(int, fields["payer_user_id"])} | {user_id for user_id, _ in shares}
+    if not people <= active_member_ids(trip_id):
+        raise UserError("Someone in this expense is no longer an active member of the trip.")
+
+
 @bp.get("/trips/<int:trip_id>/expenses")
 @login_required
 def list_expenses(trip_id: int):
@@ -229,6 +238,7 @@ def create(trip_id: int):
         # amount; if anything fails, neither the expense nor its shares are saved.
         with transaction():
             lock_trip(trip_id, current_user_id())
+            ensure_people_still_active(trip_id, fields, shares)
             new = one(INSERT_EXPENSE_SQL, {**fields, "trip_id": trip_id, "user_id": current_user_id()})
             assert new is not None
             execute_many(INSERT_SHARE_SQL, [(new["expense_id"], uid, share) for uid, share in shares])
@@ -264,6 +274,7 @@ def edit(trip_id: int, expense_id: int):
         with transaction():
             lock_trip(trip_id, current_user_id())
             ensure_only_active_people(trip_id, expense_id)
+            ensure_people_still_active(trip_id, fields, shares)
             # trip_id is never updated (a trigger also forbids moving an expense to another trip).
             execute(UPDATE_EXPENSE_SQL, {**fields, "expense_id": expense_id, "trip_id": trip_id})
             execute(DELETE_SHARES_SQL, (expense_id,))
