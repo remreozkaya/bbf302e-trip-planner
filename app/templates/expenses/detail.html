@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, post_button, dt %}
+{% block title %}{{ expense.description }}{% endblock %}
+{% block content %}
+  <h2>{{ expense.description }} · {{ money(expense.amount, trip.currency) }}</h2>
+  <p class="muted">{{ expense.category }} · {{ expense.expense_date }} · paid by <b>{{ expense.payer }}</b> ·
+     {{ expense.split_method }} split · added by {{ expense.created_by }} on {{ dt(expense.created_at) }}
+     {% if expense.updated_at != expense.created_at %}· last changed {{ dt(expense.updated_at) }}{% endif %}</p>
+  <table>
+    <tr><th>Participant</th><th>Membership</th><th class="num">Share</th></tr>
+    {% for s in shares %}
+      <tr><td>{{ s.display_name }}</td><td>{{ s.membership_status }}</td><td class="num">{{ money(s.share_amount, trip.currency) }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td colspan="2">Sum of shares</td>
+      <td class="num">{{ money(shares | sum(attribute='share_amount'), trip.currency) }}</td></tr>
+  </table>
+  {% if can_change %}
+    <a href="{{ url_for('expenses.edit', trip_id=trip.trip_id, expense_id=expense.expense_id) }}">Edit</a>
+    {{ post_button(url_for('expenses.delete', trip_id=trip.trip_id, expense_id=expense.expense_id),
+                   'Delete expense', confirm='Delete this expense and its shares?', css='danger') }}
+  {% endif %}
+  <p><a href="{{ url_for('expenses.list_expenses', trip_id=trip.trip_id) }}">Back to expenses</a></p>
+{% endblock %}
