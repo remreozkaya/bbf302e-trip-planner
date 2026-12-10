@@ -1,10 +1,10 @@
-"""Accounts: register and log in (FR-01). Owner: Ramazan Emre Özkaya (users table)."""
+"""Accounts: register, log in, log out (FR-01). Owner: Ramazan Emre Özkaya (users table)."""
 
-from flask import Blueprint, flash, g, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
 from psycopg import errors
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app.db import UserError, error_message, one
+from app.db import UserError, error_message, execute, one
 from app.security import log_in, safe_next_url
 from app.validation import required_text
 
@@ -80,3 +80,19 @@ def login():
 
     log_in(user["user_id"], user["session_version"])
     return redirect(safe_next_url(request.args.get("next")) or url_for("trips.index"))
+
+
+# The session lives in a signed cookie, so clearing it only removes this
+# browser's copy. Bumping session_version also invalidates any copied cookie.
+END_SESSIONS_SQL = """
+UPDATE users SET session_version = session_version + 1 WHERE user_id = %s
+"""
+
+
+@bp.post("/logout")
+def logout():
+    if g.user is not None:
+        execute(END_SESSIONS_SQL, (g.user["user_id"],))
+    session.clear()
+    flash("You are logged out.", "success")
+    return redirect(url_for("auth.login"))
