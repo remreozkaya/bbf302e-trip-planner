@@ -197,7 +197,7 @@ def invite(trip_id: int):
     try:
         email = required_text(request.form, "email", "E-mail", 254)
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            require_organizer(lock_trip(trip_id, current_user_id()))  # the role may have moved meanwhile
             invitee = one(FIND_INVITEE_SQL, (trip_id, email))
             if invitee is None or invitee["account_status"] != "active":
                 raise UserError("No active account uses this e-mail. Ask them to register first.")
@@ -226,7 +226,7 @@ def revoke(trip_id: int, user_id: int):
     require_organizer(trip)
     try:
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            require_organizer(lock_trip(trip_id, current_user_id()))  # the role may have moved meanwhile
             if not decline_or_revoke(trip_id, user_id):
                 raise UserError("There is no open invitation for this person.")
     except UserError as exc:

@@ -9,8 +9,8 @@ At the end the five consistency checks of db/seed.py must still find no violatio
 Run after db/schema.sql and python db/seed.py:
     python tests/e2e_flow.py
 It writes test data (a new trip and a new account), so run python db/seed.py again afterwards
-to get the clean sample data back. CI runs it on a fresh database. Until every member's
-blueprint has its routes, the test reports that it was skipped and exits with 0.
+to get the clean sample data back. CI runs it on a fresh database. If a member's blueprint
+has no routes, the test fails at once (exit code 1), so a lost module cannot pass CI.
 """
 
 import html
@@ -38,8 +38,8 @@ app.config["TESTING"] = True
 routed = {rule.endpoint.split(".")[0] for rule in app.url_map.iter_rules()}
 missing = [name for name in BLUEPRINTS if name not in routed]
 if missing:
-    print(f"e2e flow skipped: no routes yet for {', '.join(missing)}")
-    sys.exit(0)
+    print(f"FAIL no routes for {', '.join(missing)}: the e2e flow needs every module")
+    sys.exit(1)
 
 failures: list[str] = []
 checks = 0

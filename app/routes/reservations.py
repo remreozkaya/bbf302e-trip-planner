@@ -167,7 +167,8 @@ def edit(trip_id: int, reservation_id: int):
     try:
         fields = reservation_fields(request.form)
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            # Checked again on the locked row: the organizer role may have moved meanwhile.
+            load_reservation(lock_trip(trip_id, current_user_id()), reservation_id, for_change=True)
             execute(UPDATE_SQL, {**fields, "reservation_id": reservation_id, "trip_id": trip_id})
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
@@ -183,7 +184,7 @@ def delete(trip_id: int, reservation_id: int):
     load_reservation(trip, reservation_id, for_change=True)
     try:
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            load_reservation(lock_trip(trip_id, current_user_id()), reservation_id, for_change=True)
             execute(DELETE_SQL, (reservation_id, trip_id))
     except UserError as exc:
         flash(error_message(exc), "error")

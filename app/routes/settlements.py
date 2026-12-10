@@ -6,7 +6,7 @@ from datetime import date
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from psycopg import errors
 
-from app.db import UserError, error_message, execute, lock_trip, one, query, transaction
+from app.db import Row, UserError, error_message, execute, lock_trip, one, query, transaction
 from app.security import current_user_id, load_trip, login_required
 from app.validation import amount, choice, date_value, int_value, text
 
@@ -158,6 +158,12 @@ def balances(trip_id: int):
                            members=members, today=date.today())
 
 
+def ensure_may_record(trip: Row, sender: int) -> None:
+    """A member records their own payment; the organizer may record one for anybody."""
+    if sender != current_user_id() and not trip["is_organizer"]:
+        abort(403)
+
+
 @bp.post("/trips/<int:trip_id>/settlements")
 @login_required
 def record(trip_id: int):
@@ -165,9 +171,7 @@ def record(trip_id: int):
     try:
         sender = int_value(request.form.get("sender_user_id"), "sender")
         recipient = int_value(request.form.get("recipient_user_id"), "recipient")
-        # A member records their own payment; the organizer may record one for anybody.
-        if sender != current_user_id() and not trip["is_organizer"]:
-            abort(403)
+        ensure_may_record(trip, sender)
         if sender == recipient:
             raise UserError("The sender and the recipient must be different people.")
         params = {
@@ -178,7 +182,8 @@ def record(trip_id: int):
             "note": text(request.form, "note", "Note", 200, required=False),
         }
         with transaction():
-            lock_trip(trip_id, current_user_id())
+            # The organizer role may have been transferred while this request waited for the lock.
+            ensure_may_record(lock_trip(trip_id, current_user_id()), sender)
             # Checked after the trip lock, so nobody can leave the trip between check and insert.
             active_ids = {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}
             if not {sender, recipient} <= active_ids:
