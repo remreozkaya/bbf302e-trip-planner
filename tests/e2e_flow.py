@@ -211,6 +211,7 @@ check(any("archived instead of deleted" in f for f in flashes(r.get_data(as_text
 # Settlement: cem pays ayla 29.99; only ayla (recipient) may confirm.
 form = ayla.get(f"/trips/{trip_id}/balances").get_data(as_text=True).split('name="recipient_user_id"')[1]
 check('value="1"' in form.split("</select>")[0], "organizer can choose themself as the recipient")
+check(re.findall(r'<option value="(\d+)"\s+selected', form.split("</select>")[0]) == ["3"], "default recipient is another member")
 r = cem.post(f"/trips/{trip_id}/settlements", {"sender_user_id": "1", "recipient_user_id": "3", "amount": "5", "paid_on": "2027-03-03"})
 check(r.status_code == 403, "member cannot record a payment for someone else (403)")
 cem.post(f"/trips/{trip_id}/settlements", {"sender_user_id": "3", "recipient_user_id": "1", "amount": "29.99", "paid_on": "2027-03-03"})
