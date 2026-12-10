@@ -109,6 +109,17 @@ DASHBOARD_SQL = """
     WHERE t.trip_id = %(trip_id)s
 """
 
+MY_INVITATIONS_SQL = """
+    SELECT t.trip_id, t.name, t.destination, inviter.display_name AS invited_by,
+           m.invitation_expires_at
+    FROM trip_members AS m
+    JOIN trips AS t ON t.trip_id = m.trip_id
+    JOIN users AS inviter ON inviter.user_id = m.invited_by_user_id
+    WHERE m.user_id = %(user_id)s AND m.membership_status = 'invited'
+      AND m.invitation_expires_at > now()
+    ORDER BY m.invitation_expires_at
+"""
+
 INSERT_TRIP_SQL = """
     INSERT INTO trips (organizer_user_id, name, destination, start_date, end_date, currency)
     VALUES (%(user_id)s, %(name)s, %(destination)s, %(start_date)s, %(end_date)s, %(currency)s)
@@ -131,6 +142,8 @@ UPDATE_TRIP_SQL = """
 """
 
 DELETE_TRIP_SQL = "DELETE FROM trips WHERE trip_id = %s"
+
+LOCK_TRIP_ROW_SQL = "SELECT trip_id FROM trips WHERE trip_id = %s FOR UPDATE"
 
 ACTIVE_MEMBERS_SQL = """
     SELECT u.user_id, u.display_name
@@ -181,8 +194,11 @@ def form_page(trip: Row | None, form: object, status_code: int = 200):
 def index():
     if g.user is None:
         return render_template("trips/welcome.html")
-    trips = query(MY_TRIPS_SQL, {"user_id": current_user_id()})
-    return render_template("trips/list.html", trips=trips, today=date.today())
+    user_id = current_user_id()
+    trips = query(MY_TRIPS_SQL, {"user_id": user_id})
+    invitations = query(MY_INVITATIONS_SQL, {"user_id": user_id})
+    return render_template("trips/list.html", trips=trips, invitations=invitations,
+                           today=date.today())
 
 
 @bp.route("/trips/new", methods=["GET", "POST"])
@@ -220,9 +236,12 @@ def edit(trip_id: int):
     if request.method == "GET":
         return form_page(trip, trip)
     try:
-        fields = trip_fields(request.form, trip)
-        # A trip with financial history keeps its currency: a trigger rejects the change.
-        execute(UPDATE_TRIP_SQL, {**fields, "trip_id": trip_id})
+        # Not lock_trip(): it refuses archived trips, and the organizer must still be able to reactivate one.
+        with transaction():
+            one(LOCK_TRIP_ROW_SQL, (trip_id,))  # a member cannot leave while the new organizer is checked
+            fields = trip_fields(request.form, trip)
+            # A trip with financial history keeps its currency: a trigger rejects the change.
+            execute(UPDATE_TRIP_SQL, {**fields, "trip_id": trip_id})
     except (UserError, errors.IntegrityError, errors.RaiseException) as exc:
         flash(error_message(exc), "error")
         return form_page(trip, request.form, 400)
