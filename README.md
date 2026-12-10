@@ -9,7 +9,12 @@ psycopg (no ORM, no SQLite).
 
 | Path | Contents |
 |---|---|
-| `app.py` | Flask app; `GET /` lists trips, `GET /trips/<trip_id>/members` lists a trip's members |
+| `app/__init__.py` | Flask application factory: configuration from `.env`, blueprints, error pages |
+| `app/db.py` | One psycopg connection per request; `query`/`one`/`execute`/`transaction` helpers for raw, parameterized SQL |
+| `app/security.py` | Session login, CSRF check, `login_required`, trip membership and organizer checks |
+| `app/validation.py` | Form parsing and validation (amounts with at most two decimals, dates, choices) |
+| `app/routes/` | One blueprint per member: `auth`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
+| `app/templates/`, `app/static/` | Jinja templates (one folder per blueprint) and the stylesheet |
 | `db/schema.sql` | Creates the whole schema: loads `db/tables/*.sql` in dependency order, then `db/triggers.sql` |
 | `db/tables/` | One file per table (`CREATE TABLE`, table constraints and indexes), owned by its member |
 | `db/triggers.sql` | Shared trigger functions and cross-table triggers |
@@ -23,7 +28,8 @@ psycopg (no ORM, no SQLite).
 
 Requirements: Docker Desktop and Python 3.11+.
 
-1. Create your local configuration and choose a database password:
+1. Create your local configuration, choose a database password and set `SECRET_KEY`
+   (generate one with `python3 -c "import secrets; print(secrets.token_hex(32))"`):
 
    ```bash
    cp .env.example .env
@@ -60,13 +66,14 @@ Requirements: Docker Desktop and Python 3.11+.
    docker compose exec -T db psql -U postgres -d trip_planner -v ON_ERROR_STOP=1 -f /db/seed.sql
    ```
 
-6. Start Flask:
+6. Start Flask (port 5001, because macOS uses 5000 for AirPlay):
 
    ```bash
-   flask --app app run --debug
+   flask --app app run --port 5001 --debug
    ```
 
-   Open <http://127.0.0.1:5000/> and <http://127.0.0.1:5000/trips/1/members>.
+   Open <http://127.0.0.1:5001/> and log in with a sample account (see below). Every page has a
+   "SQL executed by this page" panel, and the Flask terminal logs each statement.
 
 Both seeds can be re-run at any time; they empty the tables first and always load the same rows.
 To rebuild the schema from scratch:
@@ -96,6 +103,19 @@ Run a complex query for a given trip, for example Q-05:
 ```bash
 docker compose exec -T db psql -U postgres -d trip_planner -v trip_id=1 -f /db/queries/q05_above_average_shares.sql
 ```
+
+| Query | Owner | Purpose | Flask page |
+|---|---|---|---|
+| Q-01 `q01_departure_blockers.sql` (`-v user_id=`) | Ramazan | Trips that block a member from leaving | `/trips/<id>/members` |
+| Q-02 `q02_activity_ranking.sql` | Muhammed | Activity proposals ranked by vote score | `/trips/<id>/activities` |
+| Q-03 `q03_trip_dashboard.sql` | Yusuf | Trip dashboard in one statement | `/trips/<id>` |
+| Q-04 `q04_member_balances.sql` | Kıvanç | Member balances and pending payments | `/trips/<id>/balances` |
+| Q-05 `q05_above_average_shares.sql` (`-v min_expenses=`) | Efe | Shares of above-average expenses | `/trips/<id>/reports/above-average` |
+| Q-06 `q06_payers_vs_consumption.sql` | Kıvanç | Who pays most compared with own consumption | `/trips/<id>/reports/payers` |
+| Q-07 `q07_reservation_overlaps.sql` | Yusuf | Overlapping confirmed reservations | `/trips/<id>/reservations` |
+
+`db/checks/constraint_verification.sql` tries to break every important constraint inside a
+transaction that is rolled back, and prints whether each attempt was rejected.
 
 ## Sample accounts
 
