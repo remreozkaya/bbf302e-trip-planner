@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, post_button, dt %}
+{% block title %}Members · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>Members</h2>
+  <table>
+    <tr><th>Member</th><th>Status</th><th>Role</th><th>Joined</th><th>Departed</th><th>Invitation</th><th></th></tr>
+    {% for m in members %}
+      <tr>
+        <td>{{ m.display_name }}</td>
+        <td>{{ m.membership_status }}</td>
+        <td>{{ 'Organizer' if m.is_organizer else 'Member' }}</td>
+        <td>{{ dt(m.joined_at) }}</td>
+        <td>{{ dt(m.departed_at) }}</td>
+        <td>{% if m.membership_status == 'invited' %}by {{ m.invited_by }}, expires {{ dt(m.invitation_expires_at) }}{% endif %}</td>
+        <td>{% if trip.is_organizer and m.membership_status == 'invited' %}
+              {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='danger') }}
+            {% endif %}</td>
+      </tr>
+    {% endfor %}
+  </table>
+
+  {% if trip.is_organizer %}
+    <form method="post" action="{{ url_for('members.invite', trip_id=trip.trip_id) }}" class="card">
+      {{ csrf_field() }}
+      <label for="email">Invite a registered user by e-mail</label>
+      <input id="email" name="email" type="email" maxlength="254" required>
+      <button>Create invitation</button>
+    </form>
+  {% endif %}
+
+  <h2>Leaving this trip (Q-01)</h2>
+  {% if blockers %}
+    {% set b = blockers[0] %}
+    <p>You cannot leave yet:</p>
+    <ul>
+      {% if b.is_organizer %}<li>you are the organizer (transfer the role first)</li>{% endif %}
+      {% if b.balance != 0 %}<li>your balance is {{ b.balance }} {{ trip.currency }} (settle up first)</li>{% endif %}
+      {% if b.has_pending %}<li>a payment involving you is waiting for confirmation</li>{% endif %}
+    </ul>
+  {% else %}
+    <p>Your balance is zero and nothing is pending, so you can leave.</p>
+    {{ post_button(url_for('members.leave', trip_id=trip.trip_id), 'Leave trip', confirm='Leave this trip?', css='danger') }}
+  {% endif %}
+{% endblock %}

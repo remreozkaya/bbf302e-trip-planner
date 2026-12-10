@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}Register{% endblock %}
+{% block content %}
+  <h1>Create an account</h1>
+  <form method="post" class="card">
+    {{ csrf_field() }}
+    <label for="display_name">Name</label>
+    <input id="display_name" name="display_name" maxlength="80" value="{{ form.display_name }}" required>
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" maxlength="254" value="{{ form.email }}" required>
+    <label for="password">Password (at least 8 characters)</label>
+    <input id="password" name="password" type="password" minlength="8" required>
+    <label for="password_confirm">Repeat password</label>
+    <input id="password_confirm" name="password_confirm" type="password" minlength="8" required>
+    <button>Register</button>
+  </form>
+{% endblock %}
