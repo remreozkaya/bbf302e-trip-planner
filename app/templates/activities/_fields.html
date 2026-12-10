@@ -1,0 +1,15 @@
+{% from "_macros.html" import dt_local %}
+<label for="title">Title</label>
+<input id="title" name="title" maxlength="120" value="{{ form.title or '' }}" required>
+<label for="description">Description</label>
+<textarea id="description" name="description" rows="2" maxlength="2000">{{ form.description or '' }}</textarea>
+<div class="row">
+  <div><label for="location">Location</label>
+    <input id="location" name="location" maxlength="150" value="{{ form.location or '' }}"></div>
+  <div><label for="starts_at">Start (optional until scheduled)</label>
+    <input id="starts_at" name="starts_at" type="datetime-local"
+           value="{{ dt_local(form.starts_at) }}"></div>
+  <div><label for="ends_at">End</label>
+    <input id="ends_at" name="ends_at" type="datetime-local"
+           value="{{ dt_local(form.ends_at) }}"></div>
+</div>
