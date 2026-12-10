@@ -57,8 +57,12 @@
         </select></div>
       <div><label for="recipient_user_id">To</label>
         <select id="recipient_user_id" name="recipient_user_id">
-          {# The organizer may record a payment made to themself; others are always the sender. #}
-          {% for m in members if trip.is_organizer or m.user_id != g.user.user_id %}<option value="{{ m.user_id }}">{{ m.display_name }}</option>{% endfor %}
+          {# The organizer may record a payment made to themself; others are always the sender.
+             "From" defaults to the current user, so "To" defaults to the first other member. #}
+          {% set others = members | rejectattr('user_id', 'equalto', g.user.user_id) | list %}
+          {% for m in members if trip.is_organizer or m.user_id != g.user.user_id %}
+            <option value="{{ m.user_id }}" {{ 'selected' if others and m.user_id == others[0].user_id }}>{{ m.display_name }}</option>
+          {% endfor %}
         </select></div>
       <div><label for="amount">Amount ({{ trip.currency }})</label>
         <input id="amount" name="amount" inputmode="decimal" required></div>
