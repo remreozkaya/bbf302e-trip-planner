@@ -76,3 +76,7 @@ jobs:
 
       - name: Flask pages (tests/smoke_pages.py)
         run: python tests/smoke_pages.py
+
+      # Skips itself until every member's blueprint has its routes; writes test data, so it runs last.
+      - name: End-to-end flows (tests/e2e_flow.py)
+        run: python tests/e2e_flow.py
