@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}My trips{% endblock %}
+{% block content %}
+  <h2>My trips</h2>
+  <p><a href="{{ url_for('trips.create') }}">+ New trip</a></p>
+  <table>
+    <tr><th>Trip</th><th>Destination</th><th>Dates</th><th>Currency</th>
+        <th class="num">Members</th><th>Status</th><th>Role</th></tr>
+    {% for t in trips %}
+      <tr>
+        <td><a href="{{ url_for('trips.overview', trip_id=t.trip_id) }}">{{ t.name }}</a></td>
+        <td>{{ t.destination }}</td>
+        <td>{{ t.start_date }} – {{ t.end_date }}
+          {% if t.start_date > today %}<span class="muted">(upcoming)</span>{% endif %}</td>
+        <td>{{ t.currency }}</td>
+        <td class="num">{{ t.active_members }}</td>
+        <td><span class="badge">{{ t.trip_status }}</span></td>
+        <td>{{ 'organizer' if t.is_organizer else 'member' }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">You are not an active member of any trip yet.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}

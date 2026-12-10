@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options, dt_local %}
+{% block title %}{{ 'Edit reservation' if reservation else 'New reservation' }}{% endblock %}
+{% block content %}
+  <h2>{{ 'Edit reservation' if reservation else 'New reservation' }}</h2>
+  <form method="post" action="{{ action }}">
+    {{ csrf_field() }}
+    <label>Type
+      <select name="reservation_type">{{ options(types, form.reservation_type) }}</select>
+    </label>
+    <label>Title
+      <input name="title" maxlength="120" required value="{{ form.title or '' }}">
+    </label>
+    <label>Provider <span class="muted">(optional)</span>
+      <input name="provider" maxlength="120" value="{{ form.provider or '' }}">
+    </label>
+    <label>Booking reference <span class="muted">(optional)</span>
+      <input name="booking_reference" maxlength="60" value="{{ form.booking_reference or '' }}">
+    </label>
+    <label>Start time
+      <input type="datetime-local" name="starts_at" required value="{{ dt_local(form.starts_at) }}">
+    </label>
+    <label>End time <span class="muted">(optional)</span>
+      <input type="datetime-local" name="ends_at" value="{{ dt_local(form.ends_at) }}">
+    </label>
+    <label>Status
+      <select name="reservation_status">{{ options(statuses, form.reservation_status) }}</select>
+    </label>
+    <button>{{ 'Save changes' if reservation else 'Add reservation' }}</button>
+    <a href="{{ url_for('reservations.list_reservations', trip_id=trip.trip_id) }}">Cancel</a>
+  </form>
+{% endblock %}
