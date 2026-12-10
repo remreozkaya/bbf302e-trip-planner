@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% block title %}Who pays most{% endblock %}
+{% block content %}
+  <h2>Who pays most for the group (Q-06)</h2>
+  <p class="muted">Ratio = total paid ÷ own consumption (sum of own shares). Above 1: pays for others.
+     Members who consumed nothing have no ratio and are listed last. Top 5.</p>
+  <table>
+    <tr><th>Member</th><th>Membership</th><th class="num">Paid</th><th class="num">Consumed</th><th class="num">Paid ÷ consumed</th></tr>
+    {% for r in rows %}
+      <tr><td>{{ r.display_name }}</td><td>{{ r.membership_status }}</td>
+          <td class="num">{{ money(r.total_paid, trip.currency) }}</td>
+          <td class="num">{{ money(r.total_consumed, trip.currency) }}</td>
+          <td class="num">{{ r.paid_to_consumed if r.paid_to_consumed is not none else '–' }}</td></tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No expenses yet.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}
