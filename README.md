@@ -22,6 +22,10 @@ psycopg (no ORM, no SQLite).
 | `db/seed.py` | Full sample dataset: loads `seed.sql`, generates more data with Faker (fixed seed), checks consistency |
 | `db/crud/` | One raw SQL CRUD demo per member (runs in a transaction and rolls back) |
 | `db/queries/` | Complex queries (Q-01 … Q-07) |
+| `db/checks/` | Constraint verification script |
+| `tests/smoke_pages.py` | Opens every page of the app and fails on server errors (used by CI) |
+| `tests/e2e_flow.py` | End-to-end test of every member's main flows and denied cases (used by CI) |
+| `.github/workflows/ci.yml` | CI: builds the database and checks the app on every pull request |
 | `docs/` | Milestone reports and the ER diagram |
 
 ## Setup
@@ -116,6 +120,17 @@ docker compose exec -T db psql -U postgres -d trip_planner -v trip_id=1 -f /db/q
 
 `db/checks/constraint_verification.sql` tries to break every important constraint inside a
 transaction that is rolled back, and prints whether each attempt was rejected.
+
+## Continuous integration
+
+Every pull request and every push to `main` runs `.github/workflows/ci.yml` on GitHub Actions
+against a fresh PostgreSQL 16 database: pyright, `db/schema.sql`, `python db/seed.py` (with its
+consistency checks), the constraint verification (every rule must say PASS), all files in
+`db/queries/` and `db/crud/`, `python tests/smoke_pages.py` and `python tests/e2e_flow.py`
+(the end-to-end test skips itself until all seven blueprints have routes). A red check means the pull
+request breaks one of these; open the failed step in the PR's **Checks** tab to see why.
+To run the tests locally after seeding: `python tests/smoke_pages.py` and `python tests/e2e_flow.py`
+(the second one writes test data, so run `python db/seed.py` again afterwards).
 
 ## Sample accounts
 

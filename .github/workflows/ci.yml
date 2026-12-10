@@ -1,0 +1,82 @@
+# Builds the database from scratch and checks the app on every pull request and on main.
+# Only throwaway CI values are used here; no real password or secret key.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  database-and-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: trip_planner
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trip_planner"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only-password@localhost:5432/trip_planner
+      SECRET_KEY: ci-only-not-a-secret
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyright==1.1.414
+
+      - name: Type check (pyright)
+        run: pyright app db/seed.py tests
+
+      - name: Create schema (db/schema.sql)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f db/schema.sql
+
+      - name: Load sample data and run the consistency checks (db/seed.py)
+        run: python db/seed.py
+
+      - name: Constraint verification (every rule must say PASS)
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/checks/constraint_verification.sql | tee constraints.txt
+          if grep -qE '\|\s*FAIL\s*\|' constraints.txt; then
+            echo "::error::A constraint test was not rejected by the database"
+            exit 1
+          fi
+          grep -qE '\|\s*PASS\s*\|' constraints.txt
+
+      - name: Complex queries and CRUD demos (db/queries, db/crud)
+        run: |
+          for file in db/queries/*.sql db/crud/*.sql; do
+            echo "::group::$file"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$file"
+            echo "::endgroup::"
+          done
+
+      - name: Flask pages (tests/smoke_pages.py)
+        run: python tests/smoke_pages.py
+
+      # Skips itself until every member's blueprint has its routes; writes test data, so it runs last.
+      - name: End-to-end flows (tests/e2e_flow.py)
+        run: python tests/e2e_flow.py
