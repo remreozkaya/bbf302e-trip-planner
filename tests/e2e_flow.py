@@ -105,7 +105,10 @@ for path in ["/", "/trips/1", "/trips/1/members", "/trips/1/activities", "/trips
              "/trips/1/expenses", "/trips/1/expenses/1", "/trips/1/balances",
              "/trips/1/reports/above-average?min_expenses=1", "/trips/1/reports/payers", "/trips/1/edit"]:
     check(ayla.get(path).status_code == 200, f"GET {path} 200")
-check(ayla.get("/trips/7").status_code == 403, "non-member gets 403 on trip 7")
+with psycopg.connect(app.config["DATABASE_URL"]) as conn:
+    foreign_trip = seed.scalar(conn, """SELECT min(trip_id) FROM trips WHERE trip_id NOT IN
+                                        (SELECT trip_id FROM trip_members WHERE user_id = 1)""")
+check(ayla.get(f"/trips/{foreign_trip}").status_code == 403, f"non-member gets 403 on trip {foreign_trip}")
 check(ayla.get("/trips/999").status_code == 404, "unknown trip 404")
 check(cem.get("/trips/1/edit").status_code == 403, "non-organizer cannot edit trip (403)")
 

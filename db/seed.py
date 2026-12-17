@@ -33,19 +33,22 @@ from psycopg.abc import Params, QueryNoTemplate
 SEED = 302
 TZ = timezone(timedelta(hours=3))
 # Fixed "today" so the generated dates do not depend on when the script runs.
-REFERENCE_TIME = datetime(2026, 12, 1, 12, 0, tzinfo=TZ)
+REFERENCE_TIME = datetime(2026, 12, 15, 12, 0, tzinfo=TZ)
+# Open invitations stay valid through February 2027, so they can still be answered in a demo.
+INVITATIONS_EXPIRE_AT = datetime(2027, 2, 28, 23, 59, tzinfo=TZ)
 
 # Sizes of the generated part (the fixture adds 6 users and 2 trips).
-GENERATED_USERS = 14
-PAST_TRIPS = 5
-FUTURE_TRIPS = 3
-ARCHIVED_TRIPS = 2  # among the past trips
-MEMBERS_PER_TRIP = (5, 11)
-ACTIVITIES_PER_TRIP = (4, 5)
+GENERATED_USERS = 54
+SUSPENDED_USERS = 3
+PAST_TRIPS = 20
+FUTURE_TRIPS = 8
+ARCHIVED_TRIPS = 5  # among the past trips
+MEMBERS_PER_TRIP = (6, 15)
+ACTIVITIES_PER_TRIP = (4, 7)
 RESERVATIONS_PER_TRIP = (2, 4)
-EXPENSES_PER_PAST_TRIP = (30, 38)
+EXPENSES_PER_PAST_TRIP = (42, 52)
 EXPENSES_PER_FUTURE_TRIP = (4, 8)
-SETTLEMENTS_PER_PAST_TRIP = (6, 9)
+SETTLEMENTS_PER_PAST_TRIP = (8, 12)
 
 # Row targets from the Milestone 2 data population plan, printed for comparison.
 M2_PLAN = {
@@ -64,6 +67,16 @@ DESTINATIONS = [
     ("Berlin", "Germany", "EUR"), ("İzmir", "Türkiye", "TRY"),
     ("Lisbon", "Portugal", "EUR"), ("Boston", "USA", "USD"),
     ("Trabzon", "Türkiye", "TRY"), ("Amsterdam", "Netherlands", "EUR"),
+    ("Madrid", "Spain", "EUR"), ("Lyon", "France", "EUR"),
+    ("Bodrum", "Türkiye", "TRY"), ("Chicago", "USA", "USD"),
+    ("Munich", "Germany", "EUR"), ("Fethiye", "Türkiye", "TRY"),
+    ("Porto", "Portugal", "EUR"), ("San Francisco", "USA", "USD"),
+    ("Eskişehir", "Türkiye", "TRY"), ("Vienna", "Austria", "EUR"),
+    ("Athens", "Greece", "EUR"), ("Mardin", "Türkiye", "TRY"),
+    ("Florence", "Italy", "EUR"), ("Washington", "USA", "USD"),
+    ("Dublin", "Ireland", "EUR"), ("Gaziantep", "Türkiye", "TRY"),
+    ("Brussels", "Belgium", "EUR"), ("Seville", "Spain", "EUR"),
+    ("Çanakkale", "Türkiye", "TRY"), ("Helsinki", "Finland", "EUR"),
 ]
 TRIP_SUFFIXES = ["Getaway", "Trip", "Weekend", "Holiday", "City Break"]
 
@@ -209,7 +222,8 @@ class Generator:
                 email, suffix = f"{local}{suffix}@example.com", suffix + 1
             emails.add(email)
             role = "admin" if index == 0 else "user"
-            status = "suspended" if index == GENERATED_USERS - 2 else "active"
+            # The last accounts are suspended; the very last one (above) is closed.
+            status = "suspended" if index >= GENERATED_USERS - 1 - SUSPENDED_USERS else "active"
             user_id = scalar(
                 self.conn,
                 """INSERT INTO users (email, password_hash, display_name, system_role,
@@ -272,13 +286,13 @@ class Generator:
         for position, user_id in enumerate(others):
             invited_at = self.between(trip.created_at, trip.created_at + timedelta(days=2))
             if position < invited:
-                # Open invitation: token hash, expiry two weeks after it was sent.
+                # Open invitation: only the token's hash is stored.
                 sent = max(trip.created_at + timedelta(hours=1),
                            REFERENCE_TIME - timedelta(days=self.rng.randint(1, 6)))
                 trip.members.append(Member(
                     user_id, "invited", invited_by=trip.organizer_id,
                     token_hash=hashlib.sha256(self.rng.randbytes(32)).hexdigest(),
-                    expires_at=sent + timedelta(days=14), invited_at=sent))
+                    expires_at=INVITATIONS_EXPIRE_AT, invited_at=sent))
                 continue
             joined_at = min(invited_at + timedelta(hours=self.rng.randint(1, 48)), latest_join)
             member = Member(user_id, "active", invited_by=trip.organizer_id,
