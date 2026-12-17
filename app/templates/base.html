@@ -12,7 +12,12 @@
   <a class="brand" href="{{ nav_url('trips.index') or '/' }}">Trip Planner</a>
   <nav>
     {% if g.user %}
-      <span class="muted">{{ g.user.display_name }}</span>
+      {# nav_url() returns None for a page that does not exist (yet), so its link is hidden. #}
+      {% set admin_url = nav_url('admin.list_accounts') if g.user.system_role == 'admin' %}
+      {% if admin_url %}<a href="{{ admin_url }}">Admin</a>{% endif %}
+      {% set account_url = nav_url('auth.account') %}
+      {% if account_url %}<a href="{{ account_url }}" title="My account">{{ g.user.display_name }}</a>
+      {% else %}<span class="muted">{{ g.user.display_name }}</span>{% endif %}
       {% set logout_url = nav_url('auth.logout') %}
       {% if logout_url %}
         <form method="post" action="{{ logout_url }}" class="inline">
@@ -35,7 +40,8 @@
       <nav class="tabs">
         {% for endpoint, label in [
             ('trips.overview', 'Overview'), ('members.list_members', 'Members'),
-            ('activities.list_activities', 'Activities'), ('reservations.list_reservations', 'Reservations'),
+            ('activities.list_activities', 'Activities'), ('activities.itinerary', 'Itinerary'),
+            ('reservations.list_reservations', 'Reservations'),
             ('expenses.list_expenses', 'Expenses'), ('settlements.balances', 'Balances & payments'),
             ('expenses.above_average_report', 'Q-05 report'), ('settlements.payers_report', 'Q-06 report')] %}
           {% set url = nav_url(endpoint, trip_id=g.trip.trip_id) %}

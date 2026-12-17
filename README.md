@@ -13,7 +13,7 @@ psycopg (no ORM, no SQLite).
 | `app/db.py` | One psycopg connection per request; `query`/`one`/`execute`/`transaction` helpers for raw, parameterized SQL |
 | `app/security.py` | Session login, CSRF check, `login_required`, trip membership and organizer checks |
 | `app/validation.py` | Form parsing and validation (amounts with at most two decimals, dates, choices) |
-| `app/routes/` | One blueprint per member: `auth`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
+| `app/routes/` | One blueprint per member: `auth`, `admin`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
 | `app/templates/`, `app/static/` | Jinja templates (one folder per blueprint) and the stylesheet |
 | `db/schema.sql` | Creates the whole schema: loads `db/tables/*.sql` in dependency order, then `db/triggers.sql` |
 | `db/tables/` | One file per table (`CREATE TABLE`, table constraints and indexes), owned by its member |
@@ -23,9 +23,7 @@ psycopg (no ORM, no SQLite).
 | `db/crud/` | One raw SQL CRUD demo per member (runs in a transaction and rolls back) |
 | `db/queries/` | Complex queries (Q-01 … Q-07) |
 | `db/checks/` | Constraint verification script |
-| `tests/smoke_pages.py` | Opens every page of the app and fails on server errors (used by CI) |
-| `tests/e2e_flow.py` | End-to-end test of every member's main flows and denied cases (used by CI) |
-| `tests/organizer_race.py` | Organizer transfer while an organizer-only request waits for the trip lock (used by CI) |
+| `tests/` | Test scripts: every page, every member's flows and denied cases, races between requests. CI runs every file in this folder |
 | `.github/workflows/ci.yml` | CI: builds the database and checks the app on every pull request |
 | `docs/` | Milestone reports and the ER diagram |
 
@@ -127,11 +125,10 @@ transaction that is rolled back, and prints whether each attempt was rejected.
 Every pull request and every push to `main` runs `.github/workflows/ci.yml` on GitHub Actions
 against a fresh PostgreSQL 16 database: pyright, `db/schema.sql`, `python db/seed.py` (with its
 consistency checks), the constraint verification (every rule must say PASS), all files in
-`db/queries/` and `db/crud/`, `python tests/smoke_pages.py`, `python tests/e2e_flow.py` (it fails
-if one of the seven blueprints has no routes) and `python tests/organizer_race.py`. A red check means the pull
-request breaks one of these; open the failed step in the PR's **Checks** tab to see why.
-To run the tests locally after seeding: `python tests/smoke_pages.py`, `python tests/e2e_flow.py` and
-`python tests/organizer_race.py` (the last two write test data, so run `python db/seed.py` again afterwards).
+`db/queries/` and `db/crud/`, and every script in `tests/`, each on freshly seeded data. A red check means
+the pull request breaks one of these; open the failed step in the PR's **Checks** tab to see why.
+To run a test locally: `python db/seed.py && python tests/e2e_flow.py`. Most tests write test data, so run
+`python db/seed.py` again afterwards.
 
 ## Sample accounts
 
