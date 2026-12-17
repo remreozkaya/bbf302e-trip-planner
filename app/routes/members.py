@@ -1,5 +1,5 @@
-"""Trip membership: member list, invitations, accept/decline/revoke, leaving a trip with the
-Q-01 blocker check (FR-01, FR-03). Owner: Ramazan Emre Özkaya (trip_members table)."""
+"""Trip membership: member list, invitations, accept/decline/revoke, leaving a trip and removing
+a member, both with the Q-01 blocker check (FR-01, FR-03). Owner: Ramazan Emre Özkaya (trip_members table)."""
 
 import hashlib
 import secrets
@@ -33,6 +33,7 @@ FIND_INVITEE_SQL = """
     FROM users AS u
     LEFT JOIN trip_members AS m ON m.user_id = u.user_id AND m.trip_id = %s
     WHERE lower(u.email) = lower(btrim(%s))
+    FOR KEY SHARE OF u  -- waits if this account is being closed right now
 """
 
 INVITE_NEW_SQL = """
@@ -145,6 +146,18 @@ LEAVE_TRIP_SQL = """
 def hash_token(token: str) -> str:
     """Only the SHA-256 of an invitation token is stored, so a database leak reveals no usable link."""
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def blocker_reasons(blocker: Row, subject: str, possessive: str) -> str:
+    """The Q-01 result of one trip as text, e.g. "you are the organizer, your balance is 5.00"."""
+    reasons = []
+    if blocker["is_organizer"]:
+        reasons.append(f"{subject} the organizer")
+    if blocker["balance"] != 0:
+        reasons.append(f"{possessive} balance is {blocker['balance']}")
+    if blocker["has_pending"]:
+        reasons.append("a payment is still pending")
+    return ", ".join(reasons)
 
 
 def decline_or_revoke(trip_id: int, user_id: int) -> bool:
@@ -272,18 +285,34 @@ def leave(trip_id: int):
             lock_trip(trip_id, current_user_id())
             blockers = departure_blockers(current_user_id(), trip_id)
             if blockers:
-                b = blockers[0]
-                reasons = []
-                if b["is_organizer"]:
-                    reasons.append("you are the organizer")
-                if b["balance"] != 0:
-                    reasons.append(f"your balance is {b['balance']}")
-                if b["has_pending"]:
-                    reasons.append("a payment involving you is still pending")
-                raise UserError("You cannot leave yet: " + ", ".join(reasons) + ".")
+                raise UserError(f"You cannot leave yet: {blocker_reasons(blockers[0], 'you are', 'your')}.")
             execute(LEAVE_TRIP_SQL, (trip_id, current_user_id()))
     except UserError as exc:
         flash(error_message(exc), "error")
         return redirect(url_for("members.list_members", trip_id=trip_id))
     flash("You left the trip.", "success")
     return redirect(url_for("trips.index"))
+
+
+@bp.post("/trips/<int:trip_id>/members/<int:user_id>/remove")
+@login_required
+def remove(trip_id: int, user_id: int):
+    """The organizer removes an active member; the same Q-01 rules apply as for leaving (BR-04)."""
+    trip = load_trip(trip_id)
+    require_organizer(trip)
+    try:
+        with transaction():
+            require_organizer(lock_trip(trip_id, current_user_id()))  # the role may have moved meanwhile
+            if user_id == current_user_id():
+                raise UserError("Transfer the organizer role first, then leave the trip yourself.")
+            blockers = departure_blockers(user_id, trip_id)
+            if blockers:
+                reasons = blocker_reasons(blockers[0], "they are", "their")
+                raise UserError(f"This member cannot be removed yet: {reasons}.")
+            if execute(LEAVE_TRIP_SQL, (trip_id, user_id)) != 1:
+                raise UserError("This person is not an active member of the trip.")
+    except UserError as exc:
+        flash(error_message(exc), "error")
+    else:
+        flash("Member removed. Their past records stay in the trip.", "success")
+    return redirect(url_for("members.list_members", trip_id=trip_id))

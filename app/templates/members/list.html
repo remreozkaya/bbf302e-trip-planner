@@ -15,6 +15,9 @@
         <td>{% if m.membership_status == 'invited' %}by {{ m.invited_by }}, expires {{ dt(m.invitation_expires_at) }}{% endif %}</td>
         <td>{% if trip.is_organizer and m.membership_status == 'invited' %}
               {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='danger') }}
+            {% elif trip.is_organizer and m.membership_status == 'active' and not m.is_organizer %}
+              {{ post_button(url_for('members.remove', trip_id=trip.trip_id, user_id=m.user_id), 'Remove',
+                             confirm='Remove this member from the trip?', css='danger') }}
             {% endif %}</td>
       </tr>
     {% endfor %}
