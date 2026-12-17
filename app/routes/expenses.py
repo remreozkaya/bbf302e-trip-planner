@@ -10,6 +10,7 @@ from psycopg import errors
 from app.db import (
     Row, UserError, error_message, execute, execute_many, lock_trip, one, query, transaction,
 )
+from app.routes.settlements import BALANCES_SQL
 from app.security import current_user_id, load_trip, login_required
 from app.validation import Form, amount, choice, date_value, int_value, required_text
 
@@ -51,24 +52,18 @@ SHARES_SQL = """
     ORDER BY u.display_name
 """
 
-ACTIVE_MEMBERS_SQL = """
-    SELECT u.user_id, u.display_name
+# People who can be selected in the form: active members and, when an expense is edited, also
+# the people already in it, because they may have left the trip since (BR-07).
+SELECTABLE_PEOPLE_SQL = """
+    SELECT u.user_id, u.display_name, m.membership_status
     FROM trip_members AS m
     JOIN users AS u ON u.user_id = m.user_id
-    WHERE m.trip_id = %s AND m.membership_status = 'active'
+    WHERE m.trip_id = %(trip_id)s
+      AND (m.membership_status = 'active'
+           OR m.user_id IN (SELECT payer_user_id FROM expenses WHERE expense_id = %(expense_id)s
+                            UNION
+                            SELECT user_id FROM expense_shares WHERE expense_id = %(expense_id)s))
     ORDER BY u.display_name
-"""
-
-# Payer and share holders of an expense who are no longer active in the trip.
-INACTIVE_PEOPLE_SQL = """
-    SELECT count(*) AS inactive
-    FROM (
-        SELECT payer_user_id AS user_id FROM expenses WHERE expense_id = %(expense_id)s
-        UNION
-        SELECT user_id FROM expense_shares WHERE expense_id = %(expense_id)s
-    ) AS people
-    JOIN trip_members AS m ON m.trip_id = %(trip_id)s AND m.user_id = people.user_id
-    WHERE m.membership_status <> 'active'
 """
 
 INSERT_EXPENSE_SQL = """
@@ -125,12 +120,12 @@ ABOVE_AVERAGE_SQL = """
 """
 
 
-def split_shares(form: Form, total: Decimal, method: str, active_ids: set[int]) -> list[tuple[int, Decimal]]:
+def split_shares(form: Form, total: Decimal, method: str, allowed_ids: set[int]) -> list[tuple[int, Decimal]]:
     """Turn the participant selection into share rows that add up exactly to the expense amount."""
     selected = sorted({int_value(raw, "participant") for raw in form.getlist("participant")})
     if not selected:
         raise UserError("Choose at least one participant.")
-    if not set(selected) <= active_ids:
+    if not set(selected) <= allowed_ids:
         raise UserError("Only active members of the trip can share an expense.")
 
     if method == "personal":
@@ -154,11 +149,11 @@ def split_shares(form: Form, total: Decimal, method: str, active_ids: set[int]) 
     return shares
 
 
-def expense_fields(form: Form, active_ids: set[int]) -> tuple[dict[str, object], list[tuple[int, Decimal]]]:
+def expense_fields(form: Form, allowed_ids: set[int]) -> tuple[dict[str, object], list[tuple[int, Decimal]]]:
     total = amount(form.get("amount", ""))
     method = choice(form, "split_method", "Split method", SPLIT_METHODS)
     payer_id = int_value(form.get("payer_user_id"), "payer")
-    if payer_id not in active_ids:
+    if payer_id not in allowed_ids:
         raise UserError("The payer must be an active member of the trip.")
     fields: dict[str, object] = {
         "payer_user_id": payer_id,
@@ -168,7 +163,7 @@ def expense_fields(form: Form, active_ids: set[int]) -> tuple[dict[str, object],
         "description": required_text(form, "description", "Description", 200),
         "split_method": method,
     }
-    return fields, split_shares(form, total, method, active_ids)
+    return fields, split_shares(form, total, method, allowed_ids)
 
 
 def load_expense(trip: Row, expense_id: int, for_change: bool) -> Row:
@@ -180,15 +175,21 @@ def load_expense(trip: Row, expense_id: int, for_change: bool) -> Row:
     return expense
 
 
-def ensure_only_active_people(trip_id: int, expense_id: int) -> None:
-    """Changing an expense of a former member would change their balance after they left (NFR-12)."""
-    row = one(INACTIVE_PEOPLE_SQL, {"expense_id": expense_id, "trip_id": trip_id})
-    if row is not None and row["inactive"] > 0:
-        raise UserError("This expense involves a member who has left the trip, so it can no longer be changed.")
+def ensure_former_members_settled(trip_id: int) -> None:
+    """Nobody who left the trip may end up with a debt or a credit (BR-09, NFR-12).
+
+    Runs after the change and before COMMIT, with the balances of Q-04: an error here rolls the
+    change back. Corrections that keep those balances at zero, e.g. of the description, pass.
+    """
+    for member in query(BALANCES_SQL, {"trip_id": trip_id}):
+        if member["membership_status"] != "active" and member["balance"] != 0:
+            raise UserError(f"This change would leave {member['display_name']}, who has left the trip, "
+                            f"with a balance of {member['balance']}.")
 
 
 def form_page(trip: Row, expense: Row | None, form: object, selected: set[int], share_values: dict[int, object]):
-    members = query(ACTIVE_MEMBERS_SQL, (trip["trip_id"],))
+    expense_id = expense["expense_id"] if expense else None
+    members = query(SELECTABLE_PEOPLE_SQL, {"trip_id": trip["trip_id"], "expense_id": expense_id})
     return render_template("expenses/form.html", trip=trip, expense=expense, form=form, members=members,
                            selected=selected, share_values=share_values,
                            categories=CATEGORIES, split_methods=SPLIT_METHODS)
@@ -204,15 +205,15 @@ def submitted_selection(form: Form) -> tuple[set[int], dict[int, object]]:
     return selected, values
 
 
-def active_member_ids(trip_id: int) -> set[int]:
-    return {m["user_id"] for m in query(ACTIVE_MEMBERS_SQL, (trip_id,))}
+def selectable_ids(trip_id: int, expense_id: int | None = None) -> set[int]:
+    return {m["user_id"] for m in query(SELECTABLE_PEOPLE_SQL, {"trip_id": trip_id, "expense_id": expense_id})}
 
 
-def ensure_people_still_active(trip_id: int, fields: dict[str, object],
-                               shares: list[tuple[int, Decimal]]) -> None:
+def ensure_people_still_allowed(trip_id: int, expense_id: int | None, fields: dict[str, object],
+                                shares: list[tuple[int, Decimal]]) -> None:
     """Re-check the form's people after lock_trip(): someone may have left since the form was parsed."""
     people = {cast(int, fields["payer_user_id"])} | {user_id for user_id, _ in shares}
-    if not people <= active_member_ids(trip_id):
+    if not people <= selectable_ids(trip_id, expense_id):
         raise UserError("Someone in this expense is no longer an active member of the trip.")
 
 
@@ -230,15 +231,15 @@ def list_expenses(trip_id: int):
 def create(trip_id: int):
     trip = load_trip(trip_id)
     if request.method == "GET":
-        everyone = active_member_ids(trip_id)
+        everyone = selectable_ids(trip_id)
         return form_page(trip, None, {"payer_user_id": current_user_id(), "split_method": "equal"}, everyone, {})
     try:
-        fields, shares = expense_fields(request.form, active_member_ids(trip_id))
+        fields, shares = expense_fields(request.form, selectable_ids(trip_id))
         # One transaction: the deferred trigger checks at COMMIT that the shares add up to the
         # amount; if anything fails, neither the expense nor its shares are saved.
         with transaction():
             lock_trip(trip_id, current_user_id())
-            ensure_people_still_active(trip_id, fields, shares)
+            ensure_people_still_allowed(trip_id, None, fields, shares)
             new = one(INSERT_EXPENSE_SQL, {**fields, "trip_id": trip_id, "user_id": current_user_id()})
             assert new is not None
             execute_many(INSERT_SHARE_SQL, [(new["expense_id"], uid, share) for uid, share in shares])
@@ -270,16 +271,16 @@ def edit(trip_id: int, expense_id: int):
         return form_page(trip, expense, expense, {s["user_id"] for s in shares},
                          {s["user_id"]: s["share_amount"] for s in shares})
     try:
-        fields, shares = expense_fields(request.form, active_member_ids(trip_id))
+        fields, shares = expense_fields(request.form, selectable_ids(trip_id, expense_id))
         with transaction():
             # Checked again on the locked row: the organizer role may have moved meanwhile.
             load_expense(lock_trip(trip_id, current_user_id()), expense_id, for_change=True)
-            ensure_only_active_people(trip_id, expense_id)
-            ensure_people_still_active(trip_id, fields, shares)
+            ensure_people_still_allowed(trip_id, expense_id, fields, shares)
             # trip_id is never updated (a trigger also forbids moving an expense to another trip).
             execute(UPDATE_EXPENSE_SQL, {**fields, "expense_id": expense_id, "trip_id": trip_id})
             execute(DELETE_SHARES_SQL, (expense_id,))
             execute_many(INSERT_SHARE_SQL, [(expense_id, uid, share) for uid, share in shares])
+            ensure_former_members_settled(trip_id)
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
         return form_page(trip, expense, request.form, *submitted_selection(request.form)), 400
@@ -295,8 +296,8 @@ def delete(trip_id: int, expense_id: int):
     try:
         with transaction():
             load_expense(lock_trip(trip_id, current_user_id()), expense_id, for_change=True)
-            ensure_only_active_people(trip_id, expense_id)
             execute(DELETE_EXPENSE_SQL, (expense_id, trip_id))  # shares cascade
+            ensure_former_members_settled(trip_id)
     except UserError as exc:
         flash(error_message(exc), "error")
         return redirect(url_for("expenses.detail", trip_id=trip_id, expense_id=expense_id))
