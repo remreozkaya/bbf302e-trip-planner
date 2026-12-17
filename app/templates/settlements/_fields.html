@@ -1,0 +1,27 @@
+{# Shared by the "Record a payment" form and the edit page; form holds the current values. #}
+{% set me = g.user.user_id %}
+{% set others = members | rejectattr('user_id', 'equalto', me) | map(attribute='user_id') | list %}
+{# By default the current user is the sender and the first other member is the recipient. #}
+{% set sender_id = (form.sender_user_id or me) | int %}
+{% set recipient_id = (form.recipient_user_id or others | first or 0) | int %}
+<div class="row">
+  <div><label for="sender_user_id">From</label>
+    <select id="sender_user_id" name="sender_user_id">
+      {% for m in members if trip.is_organizer or m.user_id == me %}
+        <option value="{{ m.user_id }}" {{ 'selected' if m.user_id == sender_id }}>{{ m.display_name }}</option>
+      {% endfor %}
+    </select></div>
+  <div><label for="recipient_user_id">To</label>
+    <select id="recipient_user_id" name="recipient_user_id">
+      {# The organizer may record a payment made to themself; others are always the sender. #}
+      {% for m in members if trip.is_organizer or m.user_id != me %}
+        <option value="{{ m.user_id }}" {{ 'selected' if m.user_id == recipient_id }}>{{ m.display_name }}</option>
+      {% endfor %}
+    </select></div>
+  <div><label for="amount">Amount ({{ trip.currency }})</label>
+    <input id="amount" name="amount" inputmode="decimal" value="{{ form.amount or '' }}" required></div>
+  <div><label for="paid_on">Paid on</label>
+    <input id="paid_on" name="paid_on" type="date" value="{{ form.paid_on or '' }}" required></div>
+</div>
+<label for="note">Note</label>
+<input id="note" name="note" maxlength="200" value="{{ form.note or '' }}">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, money %}
+{% from "_macros.html" import csrf_field, money, post_button %}
 {% block title %}Balances · {{ trip.name }}{% endblock %}
 {% block content %}
   <h2>Balances (Q-04)</h2>
@@ -21,6 +21,7 @@
   </table>
 
   <h2>Payments</h2>
+  {% set active_ids = members | map(attribute='user_id') | list %}
   <table>
     <tr><th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th>Status</th><th>Note</th><th></th></tr>
     {% for s in settlements %}
@@ -30,13 +31,28 @@
         <td><span class="badge">{{ s.confirmation_status }}</span></td>
         <td>{{ s.note or '' }}{% if s.response_note %}<br><span class="muted">{{ s.response_note }}</span>{% endif %}</td>
         <td>
-          {% if s.confirmation_status == 'pending' and s.recipient_user_id == g.user.user_id %}
-            <form method="post" action="{{ url_for('settlements.respond', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}" class="inline">
-              {{ csrf_field() }}
-              <input name="response_note" placeholder="Note (optional)" maxlength="200" style="max-width:150px">
-              <button name="decision" value="confirmed">Confirm</button>
-              <button name="decision" value="rejected" class="danger">Reject</button>
-            </form>
+          {# Payments of somebody who left the trip are fixed. #}
+          {% if s.sender_user_id in active_ids and s.recipient_user_id in active_ids %}
+            {% if s.recipient_user_id == g.user.user_id %}
+              {% set answered = s.confirmation_status != 'pending' %}
+              <form method="post" action="{{ url_for('settlements.respond', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}" class="inline">
+                {{ csrf_field() }}
+                <input type="hidden" name="version" value="{{ s.version }}">
+                <input name="response_note" placeholder="Note (optional)" aria-label="Note" maxlength="200"
+                       value="{{ s.response_note or '' }}" style="max-width:150px">
+                {% if s.confirmation_status != 'confirmed' %}
+                  <button name="decision" value="confirmed">{{ 'Change to confirmed' if answered else 'Confirm' }}</button>
+                {% endif %}
+                {% if s.confirmation_status != 'rejected' %}
+                  <button name="decision" value="rejected" class="danger">{{ 'Change to rejected' if answered else 'Reject' }}</button>
+                {% endif %}
+              </form>
+            {% endif %}
+            {% if trip.is_organizer or s.recorded_by_user_id == g.user.user_id %}
+              <a href="{{ url_for('settlements.edit', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}">Edit</a>
+              {{ post_button(url_for('settlements.delete', trip_id=trip.trip_id, settlement_id=s.settlement_id),
+                             'Delete', confirm='Delete this payment? The balances change back.', css='danger') }}
+            {% endif %}
           {% endif %}
         </td>
       </tr>
@@ -48,29 +64,7 @@
   <form method="post" action="{{ url_for('settlements.record', trip_id=trip.trip_id) }}" class="card">
     <b>Record a payment</b>
     {{ csrf_field() }}
-    <div class="row">
-      <div><label for="sender_user_id">From</label>
-        <select id="sender_user_id" name="sender_user_id">
-          {% for m in members if trip.is_organizer or m.user_id == g.user.user_id %}
-            <option value="{{ m.user_id }}" {{ 'selected' if m.user_id == g.user.user_id }}>{{ m.display_name }}</option>
-          {% endfor %}
-        </select></div>
-      <div><label for="recipient_user_id">To</label>
-        <select id="recipient_user_id" name="recipient_user_id">
-          {# The organizer may record a payment made to themself; others are always the sender.
-             "From" defaults to the current user, so "To" defaults to the first other member. #}
-          {% set others = members | rejectattr('user_id', 'equalto', g.user.user_id) | list %}
-          {% for m in members if trip.is_organizer or m.user_id != g.user.user_id %}
-            <option value="{{ m.user_id }}" {{ 'selected' if others and m.user_id == others[0].user_id }}>{{ m.display_name }}</option>
-          {% endfor %}
-        </select></div>
-      <div><label for="amount">Amount ({{ trip.currency }})</label>
-        <input id="amount" name="amount" inputmode="decimal" required></div>
-      <div><label for="paid_on">Paid on</label>
-        <input id="paid_on" name="paid_on" type="date" value="{{ today }}" required></div>
-    </div>
-    <label for="note">Note</label>
-    <input id="note" name="note" maxlength="200">
+    {% include "settlements/_fields.html" %}
     <button>Record payment</button>
   </form>
 {% endblock %}
