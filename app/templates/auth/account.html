@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}My account{% endblock %}
+{% block content %}
+  <h2>My account <span class="badge">{{ g.user.system_role }}</span></h2>
+
+  <form method="post" action="{{ url_for('auth.account') }}" class="card">
+    <b>Profile</b>
+    {{ csrf_field() }}
+    <label for="display_name">Name</label>
+    <input id="display_name" name="display_name" maxlength="80" value="{{ form.display_name or '' }}" required>
+    <label for="email">E-mail</label>
+    <input id="email" name="email" type="email" maxlength="254" value="{{ form.email or '' }}" autocomplete="email" required>
+    <button>Save profile</button>
+  </form>
+
+  <form method="post" action="{{ url_for('auth.change_password') }}" class="card">
+    <b>Change password</b>
+    {{ csrf_field() }}
+    <label for="current_password">Current password</label>
+    <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
+    <label for="password">New password (at least {{ min_length }} characters)</label>
+    <input id="password" name="password" type="password" minlength="{{ min_length }}" autocomplete="new-password" required>
+    <label for="password_confirm">New password again</label>
+    <input id="password_confirm" name="password_confirm" type="password" autocomplete="new-password" required>
+    <button>Change password</button>
+  </form>
+
+  <h2>Close account (Q-01)</h2>
+  {% if blockers %}
+    <p>You cannot close your account until these trips are settled:</p>
+    <ul>
+      {% for b in blockers %}
+        <li><a href="{{ url_for('members.list_members', trip_id=b.trip_id) }}">{{ b.name }}</a>:
+          {% if b.is_organizer %}you are the organizer{{ ', ' if b.balance != 0 or b.has_pending }}{% endif %}
+          {% if b.balance != 0 %}your balance is {{ b.balance }}{{ ', ' if b.has_pending }}{% endif %}
+          {% if b.has_pending %}a payment is pending{% endif %}</li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <form method="post" action="{{ url_for('auth.close_account') }}" class="card"
+          onsubmit="return confirm('Close your account? This cannot be undone.')">
+      {{ csrf_field() }}
+      <p class="muted">You leave all your trips. Shared expenses and payments stay, but your name, e-mail
+        and password are removed.</p>
+      <label for="close_password">Current password</label>
+      <input id="close_password" name="current_password" type="password" autocomplete="current-password" required>
+      <button class="danger">Close my account</button>
+    </form>
+  {% endif %}
+{% endblock %}
