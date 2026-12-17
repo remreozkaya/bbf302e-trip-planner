@@ -13,7 +13,7 @@ from flask import Flask, render_template
 from werkzeug.exceptions import HTTPException
 
 from app import db, security
-from app.routes import activities, auth, expenses, members, reservations, settlements, trips
+from app.routes import activities, admin, auth, expenses, members, reservations, settlements, trips
 
 
 def required_setting(name: str) -> str:
@@ -39,7 +39,7 @@ def create_app() -> Flask:
     db.init_app(app)
     security.init_app(app)
 
-    for module in (auth, trips, members, activities, reservations, expenses, settlements):
+    for module in (auth, admin, trips, members, activities, reservations, expenses, settlements):
         app.register_blueprint(module.bp)
 
     @app.errorhandler(HTTPException)
