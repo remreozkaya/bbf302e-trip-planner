@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_macros.html" import dt %}
+{% block title %}Itinerary · {{ trip.name }}{% endblock %}
+{% block content %}
+  <h2>Itinerary</h2>
+  <p class="muted">Scheduled activities in time order. Proposals that are still being voted on are under
+    <a href="{{ url_for('activities.list_activities', trip_id=trip.trip_id) }}">Activities</a>.</p>
+  {% for day, activities in days %}
+    <h2>{{ day.strftime('%A, %d %B %Y') }}</h2>
+    <table>
+      <tr><th>Time</th><th>Activity</th><th>Location</th><th>Going</th></tr>
+      {% for a in activities %}
+        <tr>
+          {# An activity that ends on another day shows the full end date. #}
+          <td>{{ a.starts_at.strftime('%H:%M') }} – {{ a.ends_at.strftime('%H:%M') if a.ends_at.date() == day else dt(a.ends_at) }}</td>
+          <td><b>{{ a.title }}</b>{% if a.description %}<br><span class="muted">{{ a.description }}</span>{% endif %}</td>
+          <td>{{ a.location or '–' }}</td>
+          <td>{{ a.going }}{% if a.going_names %}<br><span class="muted">{{ a.going_names }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">Nothing is scheduled yet. The organizer schedules a proposal after the vote.</p>
+  {% endfor %}
+{% endblock %}
