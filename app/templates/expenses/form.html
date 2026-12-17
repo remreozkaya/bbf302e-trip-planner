@@ -19,7 +19,7 @@
       <div><label for="payer_user_id">Paid by</label>
         <select id="payer_user_id" name="payer_user_id">
           {% for m in members %}
-            <option value="{{ m.user_id }}" {{ 'selected' if m.user_id | string == form.payer_user_id | string }}>{{ m.display_name }}</option>
+            <option value="{{ m.user_id }}" {{ 'selected' if m.user_id | string == form.payer_user_id | string }}>{{ m.display_name }}{{ ' (left)' if m.membership_status != 'active' }}</option>
           {% endfor %}
         </select></div>
       <div><label for="split_method">Split</label>
@@ -28,13 +28,16 @@
     <label>Participants</label>
     <p class="muted">Equal: tick everyone who shares it. Personal: tick exactly one person.
        Custom: tick the people and enter each share (the shares must add up to the amount).</p>
+    {% if members | rejectattr('membership_status', 'equalto', 'active') | list %}
+      <p class="muted">Somebody in this expense has left the trip. You can correct it as long as their balance stays zero.</p>
+    {% endif %}
     <table>
       <tr><th></th><th>Member</th><th>Custom share</th></tr>
       {% for m in members %}
         <tr>
           <td><input type="checkbox" name="participant" value="{{ m.user_id }}" id="p{{ m.user_id }}"
                      {{ 'checked' if m.user_id in selected }}></td>
-          <td><label for="p{{ m.user_id }}" style="margin:0;font-weight:400">{{ m.display_name }}</label></td>
+          <td><label for="p{{ m.user_id }}" style="margin:0;font-weight:400">{{ m.display_name }}{{ ' (left)' if m.membership_status != 'active' }}</label></td>
           <td><input name="share_{{ m.user_id }}" inputmode="decimal" style="max-width:140px"
                      value="{{ share_values.get(m.user_id, '') }}" aria-label="Share of {{ m.display_name }}"></td>
         </tr>
