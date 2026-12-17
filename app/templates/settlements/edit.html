@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}Edit payment{% endblock %}
+{% block content %}
+  <h2>Edit payment</h2>
+  <p class="muted">After a change the payment is pending again until the recipient confirms it.</p>
+  <form method="post" class="card">
+    {{ csrf_field() }}
+    {% include "settlements/_fields.html" %}
+    <button>Save payment</button>
+    <a href="{{ url_for('settlements.balances', trip_id=trip.trip_id) }}">Cancel</a>
+  </form>
+{% endblock %}
