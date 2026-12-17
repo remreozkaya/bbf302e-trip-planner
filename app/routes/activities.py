@@ -1,5 +1,7 @@
-"""Activities: ranked proposals (Q-02), propose/edit/delete, organizer status changes, votes and
-participation (FR-05, FR-12). Owner: Muhammed Eren Yetkin (activities, activity_responses)."""
+"""Activities: ranked proposals (Q-02), propose/edit/delete, organizer status changes, votes,
+participation and the itinerary (FR-05, FR-12). Owner: Muhammed Eren Yetkin (activities, activity_responses)."""
+
+from itertools import groupby
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from psycopg import errors
@@ -43,6 +45,23 @@ CLOSED_ACTIVITIES_SQL = """
     JOIN users AS u ON u.user_id = a.created_by_user_id
     WHERE a.trip_id = %s AND a.activity_status IN ('rejected', 'cancelled')
     ORDER BY a.updated_at DESC
+"""
+
+# Only scheduled activities, in time order. starts_at::date uses the session time zone (Istanbul),
+# the same one the form input is read in. LEFT JOIN keeps activities nobody has joined yet.
+ITINERARY_SQL = """
+    SELECT a.activity_id, a.title, a.description, a.location, a.starts_at, a.ends_at,
+           a.starts_at::date AS day,
+           count(u.user_id) AS going,
+           string_agg(u.display_name, ', ' ORDER BY u.display_name) AS going_names
+    FROM activities AS a
+    LEFT JOIN activity_responses AS r ON r.activity_id = a.activity_id AND r.participation = 'going'
+    LEFT JOIN trip_members AS m
+      ON m.trip_id = a.trip_id AND m.user_id = r.user_id AND m.membership_status = 'active'
+    LEFT JOIN users AS u ON u.user_id = m.user_id
+    WHERE a.trip_id = %s AND a.activity_status = 'scheduled'
+    GROUP BY a.activity_id
+    ORDER BY a.starts_at, a.activity_id
 """
 
 MY_RESPONSES_SQL = """
@@ -119,21 +138,34 @@ def back(trip_id: int):
     return redirect(url_for("activities.list_activities", trip_id=trip_id))
 
 
-@bp.get("/trips/<int:trip_id>/activities")
-@login_required
-def list_activities(trip_id: int):
-    trip = load_trip(trip_id)
+def list_page(trip: Row, form: object, status_code: int = 200):
+    trip_id = trip["trip_id"]
     ranked = query(RANKED_ACTIVITIES_SQL, (trip_id,))
     closed = query(CLOSED_ACTIVITIES_SQL, (trip_id,))
     mine = {r["activity_id"]: r for r in query(MY_RESPONSES_SQL, (trip_id, current_user_id()))}
     return render_template("activities/list.html", trip=trip, ranked=ranked, closed=closed, mine=mine,
-                           votes=VOTES, participation=PARTICIPATION, form={})
+                           votes=VOTES, participation=PARTICIPATION, form=form), status_code
+
+
+@bp.get("/trips/<int:trip_id>/activities")
+@login_required
+def list_activities(trip_id: int):
+    return list_page(load_trip(trip_id), {})
+
+
+@bp.get("/trips/<int:trip_id>/itinerary")
+@login_required
+def itinerary(trip_id: int):
+    trip = load_trip(trip_id)
+    # The rows are sorted by start time, so groupby() gives one group per day.
+    days = [(day, list(rows)) for day, rows in groupby(query(ITINERARY_SQL, (trip_id,)), key=lambda a: a["day"])]
+    return render_template("activities/itinerary.html", trip=trip, days=days)
 
 
 @bp.post("/trips/<int:trip_id>/activities")
 @login_required
 def propose(trip_id: int):
-    load_trip(trip_id)
+    trip = load_trip(trip_id)
     try:
         fields = activity_fields(request.form)
         with transaction():
@@ -141,8 +173,8 @@ def propose(trip_id: int):
             execute(INSERT_ACTIVITY_SQL, {**fields, "trip_id": trip_id, "user_id": current_user_id()})
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
-    else:
-        flash("Activity proposed.", "success")
+        return list_page(trip, request.form, 400)  # keeps what was typed
+    flash("Activity proposed.", "success")
     return back(trip_id)
 
 

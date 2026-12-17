@@ -51,3 +51,12 @@ details.sql { margin-top: 28px; }
 details.sql summary { cursor: pointer; color: var(--muted); }
 pre { background: var(--soft); padding: 12px; overflow-x: auto; font-size: .8rem; border-radius: 6px; }
 td select, td input { width: auto; }
+
+/* Phones: a wide table scrolls inside itself, so the page never scrolls sideways (NFR-03). */
+@media (max-width: 760px) {
+  main { padding: 12px 14px 40px; }
+  .topbar { flex-wrap: wrap; gap: 6px 14px; padding: 10px 14px; }
+  .topbar nav { flex-wrap: wrap; }
+  table { display: block; overflow-x: auto; }
+  h1, td, .muted, .flash { overflow-wrap: break-word; }
+}
