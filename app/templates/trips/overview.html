@@ -3,39 +3,38 @@
 {% block title %}Overview · {{ g.trip.name }}{% endblock %}
 {% block content %}
   <h2>Dashboard <span class="muted">(Q-03)</span></h2>
-  <div class="panels">
-    <section>
-      <h3>Members</h3>
-      <p class="big">{{ dashboard.active_members }}</p>
-      <p class="muted">active · {{ dashboard.open_invitations }} open invitation(s)</p>
-      <p class="muted">Organizer: {{ dashboard.organizer }}</p>
-    </section>
-    <section>
-      <h3>Upcoming activities</h3>
-      <p class="big">{{ dashboard.activities_ahead }}</p>
-      <p class="muted">{{ dashboard.next_activity or 'Nothing scheduled ahead' }}</p>
-      <p class="muted">{{ dt(dashboard.next_activity_at) }}</p>
-    </section>
-    <section>
-      <h3>Reservations</h3>
-      <p class="big">{{ dashboard.reservations }}</p>
-      <p class="muted">{{ dashboard.reservations_confirmed }} confirmed ·
-        {{ dashboard.reservations_pending }} pending ·
-        {{ dashboard.reservations_cancelled }} cancelled</p>
-      <p><a href="{{ url_for('reservations.list_reservations', trip_id=g.trip.trip_id) }}">Open reservations</a></p>
-    </section>
-    <section>
-      <h3>Spending</h3>
-      <p class="big">{{ money(dashboard.total_spent, dashboard.currency) }}</p>
-      <p class="muted">{{ dashboard.spending_by_category or 'No expenses yet' }}</p>
-    </section>
-    <section>
-      <h3>Payments</h3>
-      <p class="big">{{ money(dashboard.payments_confirmed, dashboard.currency) }}</p>
-      <p class="muted">confirmed · {{ money(dashboard.payments_pending, dashboard.currency) }} pending
-        · {{ dashboard.payments_rejected }} rejected</p>
-    </section>
+  <div class="grid">
+    <div class="stat">Members <b>{{ dashboard.active_members }}</b>
+      <span class="muted">active · {{ dashboard.open_invitations }} open invitation(s)<br>
+        Organizer: {{ dashboard.organizer }}</span></div>
+    <div class="stat">Upcoming activities <b>{{ dashboard.activities_ahead }}</b>
+      <span class="muted">{% if dashboard.next_activity %}Next: {{ dashboard.next_activity }}<br>
+        {{ dt(dashboard.next_activity_at) }}{% else %}Nothing scheduled ahead{% endif %}</span></div>
+    <div class="stat"><a href="{{ url_for('reservations.list_reservations', trip_id=g.trip.trip_id) }}">Reservations</a>
+      <b>{{ dashboard.reservations }}</b>
+      <span class="muted">{{ dashboard.reservations_confirmed }} confirmed ·
+        {{ dashboard.reservations_pending }} pending · {{ dashboard.reservations_cancelled }} cancelled</span></div>
+    <div class="stat">Spending <b>{{ money(dashboard.total_spent, dashboard.currency) }}</b>
+      <span class="muted">{{ dashboard.spending_by_category or 'No expenses yet' }}</span></div>
+    <div class="stat">Confirmed payments <b>{{ money(dashboard.payments_confirmed, dashboard.currency) }}</b>
+      <span class="muted">{{ money(dashboard.payments_pending, dashboard.currency) }} pending ·
+        {{ dashboard.payments_rejected }} rejected</span></div>
+    <div class="stat">Your balance
+      <b class="{{ 'pos' if dashboard.my_balance > 0 else ('neg' if dashboard.my_balance < 0) }}">{{ money(dashboard.my_balance, dashboard.currency) }}</b>
+      <span class="muted">{{ 'the group owes you' if dashboard.my_balance > 0 else ('you owe the group' if dashboard.my_balance < 0 else 'settled') }}</span></div>
   </div>
+
+  <h2>Open balances</h2>
+  {% if balances %}
+    <table>
+      <tr><th>Member</th><th class="num">Balance</th></tr>
+      {% for name, amount in balances %}
+        <tr><td>{{ name }}</td><td class="num {{ 'pos' if amount > 0 else 'neg' }}">{{ money(amount, dashboard.currency) }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">Everybody is settled.</p>
+  {% endif %}
 
   {% if g.trip.is_organizer %}
     <h3>Organizer actions</h3>

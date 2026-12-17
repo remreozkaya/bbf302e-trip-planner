@@ -82,6 +82,38 @@ DASHBOARD_SQL = """
         JOIN settlement_confirmations AS c USING (settlement_id)
         WHERE s.trip_id = %(trip_id)s
         GROUP BY s.trip_id
+    ),
+    -- Balance per member as in Q-04: paid, minus own shares, plus confirmed payments sent,
+    -- minus confirmed payments received. Settled members are left out.
+    movements AS (
+        SELECT payer_user_id AS user_id, amount AS delta
+        FROM expenses
+        WHERE trip_id = %(trip_id)s
+        UNION ALL
+        SELECT s.user_id, -s.share_amount
+        FROM expense_shares AS s
+        JOIN expenses AS e USING (expense_id)
+        WHERE e.trip_id = %(trip_id)s
+        UNION ALL
+        SELECT person.user_id, person.delta
+        FROM settlements AS s
+        JOIN settlement_confirmations AS c USING (settlement_id)
+        CROSS JOIN LATERAL (VALUES (s.sender_user_id, s.amount),
+                                   (s.recipient_user_id, -s.amount)) AS person (user_id, delta)
+        WHERE s.trip_id = %(trip_id)s AND c.confirmation_status = 'confirmed'
+    ),
+    member_balances AS (
+        SELECT user_id, sum(delta) AS balance
+        FROM movements
+        GROUP BY user_id
+        HAVING sum(delta) <> 0
+    ),
+    balances AS (
+        SELECT array_agg(u.display_name ORDER BY b.balance DESC, u.display_name) AS names,
+               array_agg(b.balance ORDER BY b.balance DESC, u.display_name) AS amounts,
+               sum(b.balance) FILTER (WHERE b.user_id = %(user_id)s) AS my_balance
+        FROM member_balances AS b
+        JOIN users AS u USING (user_id)
     )
     SELECT t.name, t.destination, t.start_date, t.end_date, t.currency, t.trip_status,
            organizer.display_name AS organizer,
@@ -98,7 +130,10 @@ DASHBOARD_SQL = """
            sp.by_category AS spending_by_category,
            coalesce(p.confirmed_total, 0) AS payments_confirmed,
            coalesce(p.pending_total, 0) AS payments_pending,
-           coalesce(p.rejected_count, 0) AS payments_rejected
+           coalesce(p.rejected_count, 0) AS payments_rejected,
+           coalesce(b.my_balance, 0) AS my_balance,
+           coalesce(b.names, '{}') AS balance_names,
+           coalesce(b.amounts, '{}') AS balance_amounts
     FROM trips AS t
     JOIN users AS organizer ON organizer.user_id = t.organizer_user_id
     LEFT JOIN members AS m USING (trip_id)
@@ -106,6 +141,7 @@ DASHBOARD_SQL = """
     LEFT JOIN reservation_states AS r USING (trip_id)
     LEFT JOIN spending AS sp USING (trip_id)
     LEFT JOIN payments AS p USING (trip_id)
+    CROSS JOIN balances AS b  -- always exactly one row (an aggregate without GROUP BY)
     WHERE t.trip_id = %(trip_id)s
 """
 
@@ -225,8 +261,11 @@ def create():
 @login_required
 def overview(trip_id: int):
     load_trip(trip_id)
-    dashboard = one(DASHBOARD_SQL, {"trip_id": trip_id})
-    return render_template("trips/overview.html", dashboard=dashboard)
+    dashboard = one(DASHBOARD_SQL, {"trip_id": trip_id, "user_id": current_user_id()})
+    if dashboard is None:
+        abort(404)  # deleted after the membership check
+    balances = list(zip(dashboard["balance_names"], dashboard["balance_amounts"], strict=True))
+    return render_template("trips/overview.html", dashboard=dashboard, balances=balances)
 
 
 @bp.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])
