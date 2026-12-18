@@ -1,19 +1,27 @@
 {% extends "base.html" %}
 {% from "_macros.html" import money %}
 {% block title %}Who pays most{% endblock %}
+{% block query_id %}Q-06, {% endblock %}
 {% block content %}
-  <h2>Who pays most for the group (Q-06)</h2>
-  <p class="muted">Ratio = total paid ÷ own consumption (sum of own shares). Above 1: pays for others.
-     Members who consumed nothing have no ratio and are listed last. Top 5.</p>
-  <table>
-    <tr><th>Member</th><th>Membership</th><th class="num">Paid</th><th class="num">Consumed</th><th class="num">Paid ÷ consumed</th></tr>
-    {% for r in rows %}
-      <tr><td>{{ r.display_name }}</td><td>{{ r.membership_status }}</td>
-          <td class="num">{{ money(r.total_paid, trip.currency) }}</td>
-          <td class="num">{{ money(r.total_consumed, trip.currency) }}</td>
-          <td class="num">{{ r.paid_to_consumed if r.paid_to_consumed is not none else '–' }}</td></tr>
-    {% else %}
-      <tr><td colspan="5" class="muted">No expenses yet.</td></tr>
-    {% endfor %}
-  </table>
+  <div class="page-head"><div><h2>Who pays most for the group</h2>
+    <p class="muted">What each member paid, compared with the sum of their own shares. Above 1 means that they pay
+      for others. A member without any share has no ratio and comes last. The first five are shown.</p></div></div>
+  {% if rows %}
+    {% set top = [rows | map(attribute='total_paid') | max, rows | map(attribute='total_consumed') | max] | max or 1 %}
+    <section class="panel">
+      <p class="key"><span><i></i>Paid</span><span><i class="own"></i>Own shares</span></p>
+      <ol class="compare">
+        {% for r in rows %}
+          <li>
+            <b>{{ r.display_name }}{{ ' (left)' if r.membership_status != 'active' }}</b>
+            <span class="pair"><i style="--part: {{ '%.4f' | format((r.total_paid / top) | float) }}"></i><span class="num">{{ money(r.total_paid, trip.currency) }}</span></span>
+            <span class="pair"><i class="own" style="--part: {{ '%.4f' | format((r.total_consumed / top) | float) }}"></i><span class="num">{{ money(r.total_consumed, trip.currency) }}</span></span>
+            <span class="ratio num">{{ r.paid_to_consumed if r.paid_to_consumed is not none else '–' }}<small>paid ÷ own</small></span>
+          </li>
+        {% endfor %}
+      </ol>
+    </section>
+  {% else %}
+    <p class="muted">No expenses yet.</p>
+  {% endif %}
 {% endblock %}
