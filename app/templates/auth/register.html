@@ -3,16 +3,17 @@
 {% block title %}Register{% endblock %}
 {% block content %}
   <h1>Create an account</h1>
-  <form method="post" class="card">
+  <form method="post">
     {{ csrf_field() }}
     <label for="display_name">Name</label>
-    <input id="display_name" name="display_name" maxlength="80" value="{{ form.display_name }}" required>
+    <input id="display_name" name="display_name" maxlength="80" value="{{ form.display_name }}" autocomplete="name" required>
     <label for="email">E-mail</label>
-    <input id="email" name="email" type="email" maxlength="254" value="{{ form.email }}" required>
+    <input id="email" name="email" type="email" maxlength="254" value="{{ form.email }}" autocomplete="email" required>
     <label for="password">Password (at least 8 characters)</label>
-    <input id="password" name="password" type="password" minlength="8" required>
+    <input id="password" name="password" type="password" minlength="8" autocomplete="new-password" required>
     <label for="password_confirm">Repeat password</label>
-    <input id="password_confirm" name="password_confirm" type="password" minlength="8" required>
-    <button>Register</button>
+    <input id="password_confirm" name="password_confirm" type="password" minlength="8" autocomplete="new-password" required>
+    <button>Create account</button>
   </form>
+  <p>Already have an account? <a href="{{ url_for('auth.login') }}">Log in</a></p>
 {% endblock %}
