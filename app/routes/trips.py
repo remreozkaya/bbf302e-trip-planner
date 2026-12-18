@@ -110,6 +110,7 @@ DASHBOARD_SQL = """
     ),
     balances AS (
         SELECT array_agg(u.display_name ORDER BY b.balance DESC, u.display_name) AS names,
+               array_agg(b.user_id ORDER BY b.balance DESC, u.display_name) AS user_ids,
                array_agg(b.balance ORDER BY b.balance DESC, u.display_name) AS amounts,
                sum(b.balance) FILTER (WHERE b.user_id = %(user_id)s) AS my_balance
         FROM member_balances AS b
@@ -133,6 +134,7 @@ DASHBOARD_SQL = """
            coalesce(p.rejected_count, 0) AS payments_rejected,
            coalesce(b.my_balance, 0) AS my_balance,
            coalesce(b.names, '{}') AS balance_names,
+           coalesce(b.user_ids, '{}') AS balance_user_ids,
            coalesce(b.amounts, '{}') AS balance_amounts
     FROM trips AS t
     JOIN users AS organizer ON organizer.user_id = t.organizer_user_id
@@ -143,6 +145,78 @@ DASHBOARD_SQL = """
     LEFT JOIN payments AS p USING (trip_id)
     CROSS JOIN balances AS b  -- always exactly one row (an aggregate without GROUP BY)
     WHERE t.trip_id = %(trip_id)s
+"""
+
+# The trip calendar: one row per day with what was spent on it. generate_series keeps the days
+# without expenses; a very long trip shows its first 60 days.
+TRIP_DAYS_SQL = """
+    SELECT d.day::date AS day, d.day::date = current_date AS is_today, coalesce(sum(e.amount), 0) AS spent
+    FROM trips AS t
+    CROSS JOIN LATERAL generate_series(t.start_date, least(t.end_date, t.start_date + 59),
+                                       interval '1 day') AS d (day)
+    LEFT JOIN expenses AS e ON e.trip_id = t.trip_id AND e.expense_date = d.day::date
+    WHERE t.trip_id = %s
+    GROUP BY d.day
+    ORDER BY d.day
+"""
+
+# What happens on those days: reservations that are not cancelled and scheduled activities.
+# kind uses the names of the expense categories, so the page gives both the same colour.
+TRIP_PLAN_SQL = """
+    WITH entries AS (
+        SELECT CASE reservation_type WHEN 'activity' THEN 'activities' ELSE reservation_type END AS kind,
+               reservation_id, title, provider AS place, booking_reference, starts_at, ends_at,
+               reservation_status = 'pending' AS is_pending, NULL::bigint AS going
+        FROM reservations
+        WHERE trip_id = %(trip_id)s AND reservation_status <> 'cancelled'
+        UNION ALL
+        SELECT 'activities', NULL, a.title, a.location, NULL, a.starts_at, a.ends_at, FALSE,
+               (SELECT count(*)
+                FROM activity_responses AS r
+                JOIN trip_members AS m ON m.trip_id = a.trip_id AND m.user_id = r.user_id
+                 AND m.membership_status = 'active'
+                WHERE r.activity_id = a.activity_id AND r.participation = 'going')
+        FROM activities AS a
+        WHERE a.trip_id = %(trip_id)s AND a.activity_status = 'scheduled'
+    )
+    SELECT e.*, e.starts_at > now() AS is_ahead,
+           e.starts_at::date - t.start_date + 1 AS first_column,
+           coalesce(e.ends_at, e.starts_at)::date - t.start_date + 1 AS last_column
+    FROM entries AS e
+    CROSS JOIN trips AS t
+    WHERE t.trip_id = %(trip_id)s
+    ORDER BY e.starts_at, e.ends_at DESC, e.title
+"""
+
+# What waits for the current user: payments to confirm (the sender is still active) and open votes.
+TO_CONFIRM_SQL = """
+    SELECT s.settlement_id, s.amount, sender.display_name AS sender
+    FROM settlements AS s
+    JOIN settlement_confirmations AS c USING (settlement_id)
+    JOIN users AS sender ON sender.user_id = s.sender_user_id
+    JOIN trip_members AS m ON m.trip_id = s.trip_id AND m.user_id = s.sender_user_id
+     AND m.membership_status = 'active'
+    WHERE s.trip_id = %(trip_id)s AND s.recipient_user_id = %(user_id)s
+      AND c.confirmation_status = 'pending'
+    ORDER BY s.paid_on, s.settlement_id
+"""
+
+TO_VOTE_SQL = """
+    SELECT a.title
+    FROM activities AS a
+    WHERE a.trip_id = %(trip_id)s AND a.activity_status = 'proposed'
+      AND NOT EXISTS (SELECT 1 FROM activity_responses AS r
+                      WHERE r.activity_id = a.activity_id AND r.user_id = %(user_id)s
+                        AND r.vote IS NOT NULL)
+    ORDER BY a.created_at, a.activity_id
+"""
+
+TRIP_PEOPLE_SQL = """
+    SELECT u.display_name
+    FROM trip_members AS m
+    JOIN users AS u USING (user_id)
+    WHERE m.trip_id = %s AND m.membership_status = 'active'
+    ORDER BY u.display_name
 """
 
 MY_INVITATIONS_SQL = """
@@ -257,15 +331,35 @@ def create():
     return redirect(url_for("trips.overview", trip_id=new["trip_id"]))
 
 
+def stops_by_day(days: list[Row], plan: list[Row]) -> list[dict[str, object]]:
+    """The plan as a list: what starts on each day, and where a stay of several days ends."""
+    result: list[dict[str, object]] = []
+    for number, day in enumerate(days, start=1):
+        stops = [{"entry": e, "at": e["starts_at"], "is_end": False} for e in plan if e["first_column"] == number]
+        stops += [{"entry": e, "at": e["ends_at"], "is_end": True} for e in plan
+                  if e["last_column"] == number and e["first_column"] != number]
+        result.append({**day, "stops": sorted(stops, key=lambda stop: stop["at"])})
+    return result
+
+
 @bp.get("/trips/<int:trip_id>")
 @login_required
 def overview(trip_id: int):
     load_trip(trip_id)
-    dashboard = one(DASHBOARD_SQL, {"trip_id": trip_id, "user_id": current_user_id()})
+    who = {"trip_id": trip_id, "user_id": current_user_id()}
+    dashboard = one(DASHBOARD_SQL, who)
     if dashboard is None:
         abort(404)  # deleted after the membership check
-    balances = list(zip(dashboard["balance_names"], dashboard["balance_amounts"], strict=True))
-    return render_template("trips/overview.html", dashboard=dashboard, balances=balances)
+    balances = [
+        {"name": name, "amount": amount, "is_me": user_id == current_user_id()}
+        for name, user_id, amount in zip(dashboard["balance_names"], dashboard["balance_user_ids"],
+                                         dashboard["balance_amounts"], strict=True)
+    ]
+    days, plan = query(TRIP_DAYS_SQL, (trip_id,)), query(TRIP_PLAN_SQL, who)
+    return render_template("trips/overview.html", dashboard=dashboard, balances=balances,
+                           days=stops_by_day(days, plan), plan=plan,
+                           people=query(TRIP_PEOPLE_SQL, (trip_id,)), today=date.today(),
+                           to_confirm=query(TO_CONFIRM_SQL, who), to_vote=query(TO_VOTE_SQL, who))
 
 
 @bp.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])

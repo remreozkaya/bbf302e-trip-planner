@@ -2,43 +2,40 @@
 {% from "_macros.html" import csrf_field, options %}
 {% block title %}{{ 'Edit trip' if trip else 'New trip' }}{% endblock %}
 {% block content %}
-  <h2>{{ 'Edit trip' if trip else 'New trip' }}</h2>
-  <form method="post">
+  <div class="page-head"><h2>{{ 'Edit trip' if trip else 'New trip' }}</h2></div>
+  <form method="post" class="card">
     {{ csrf_field() }}
-    <label>Trip name
-      <input name="name" maxlength="100" required value="{{ form.name or '' }}">
-    </label>
-    <label>Destination
-      <input name="destination" maxlength="120" required value="{{ form.destination or '' }}">
-    </label>
-    <label>Start date
-      <input type="date" name="start_date" required value="{{ form.start_date or '' }}">
-    </label>
-    <label>End date
-      <input type="date" name="end_date" required value="{{ form.end_date or '' }}">
-    </label>
-    <label>Currency
-      <select name="currency">{{ options(currencies, form.currency) }}</select>
-    </label>
+    <label for="name">Trip name</label>
+    <input id="name" name="name" maxlength="100" required value="{{ form.name or '' }}">
+    <label for="destination">Destination</label>
+    <input id="destination" name="destination" maxlength="120" required value="{{ form.destination or '' }}">
+    <div class="row">
+      <div><label for="start_date">Start date</label>
+        <input id="start_date" type="date" name="start_date" required value="{{ form.start_date or '' }}"></div>
+      <div><label for="end_date">End date</label>
+        <input id="end_date" type="date" name="end_date" required value="{{ form.end_date or '' }}"></div>
+      <div><label for="currency">Currency</label>
+        <select id="currency" name="currency">{{ options(currencies, form.currency) }}</select></div>
+    </div>
     {% if trip %}
-      {# The resubmitted form may leave these out, so fall back to the trip's current values. #}
-      {% set organizer_id = (form.get('organizer_user_id') or trip.organizer_user_id) | int %}
-      <label>Organizer
-        <select name="organizer_user_id">
-          {% for m in members %}
-            <option value="{{ m.user_id }}"
-              {{ 'selected' if m.user_id == organizer_id }}>{{ m.display_name }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>Status
-        <select name="trip_status">{{ options(statuses, form.get('trip_status') or trip.trip_status) }}</select>
-      </label>
       {% if trip.has_financial_history %}
         <p class="muted">This trip has financial records, so its currency can no longer be changed.</p>
       {% endif %}
+      {# The resubmitted form may leave these out, so fall back to the trip's current values. #}
+      {% set organizer_id = (form.get('organizer_user_id') or trip.organizer_user_id) | int %}
+      <div class="row">
+        <div><label for="organizer_user_id">Organizer</label>
+          <select id="organizer_user_id" name="organizer_user_id">
+            {% for m in members %}
+              <option value="{{ m.user_id }}"
+                {{ 'selected' if m.user_id == organizer_id }}>{{ m.display_name }}</option>
+            {% endfor %}
+          </select></div>
+        <div><label for="trip_status">Status</label>
+          <select id="trip_status" name="trip_status">{{ options(statuses, form.get('trip_status') or trip.trip_status) }}</select></div>
+      </div>
     {% endif %}
-    <button>{{ 'Save changes' if trip else 'Create trip' }}</button>
-    {% if trip %}<a href="{{ url_for('trips.overview', trip_id=trip.trip_id) }}">Cancel</a>{% endif %}
+    <p class="actions"><button>{{ 'Save changes' if trip else 'Create trip' }}</button>
+      <a href="{{ url_for('trips.overview', trip_id=trip.trip_id) if trip else url_for('trips.index') }}">Cancel</a></p>
   </form>
 {% endblock %}
