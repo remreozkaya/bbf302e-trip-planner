@@ -1,12 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ error.code }} {{ error.name }}{% endblock %}
 {% block content %}
-  <h1>{{ error.code }} · {{ error.name }}</h1>
+  <div class="page-head"><h1>{{ error.name }}</h1></div>
   {% if error.code == 403 %}
     <p>You do not have access to this page. Only active members of a trip can open it, and some
        actions are limited to the organizer or to the person who created the record.</p>
   {% else %}
     <p>{{ error.description }}</p>
   {% endif %}
-  <p><a href="{{ nav_url('trips.index') or '/' }}">Back to my trips</a></p>
+  <p class="muted">Error {{ error.code }}</p>
+  <p><a class="button" href="{{ nav_url('trips.index') or '/' }}">Back to my trips</a></p>
 {% endblock %}

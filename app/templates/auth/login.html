@@ -3,14 +3,14 @@
 {% block title %}Log in{% endblock %}
 {% block content %}
   <h1>Log in</h1>
-  <form method="post" class="card">
+  <form method="post">
     {{ csrf_field() }}
     <label for="email">E-mail</label>
-    <input id="email" name="email" type="email" value="{{ email }}" required autofocus>
+    <input id="email" name="email" type="email" value="{{ email }}" autocomplete="email" required autofocus>
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" required>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button>Log in</button>
   </form>
-  <p class="muted">No account yet? <a href="{{ url_for('auth.register') }}">Register</a>.
-     Demo accounts use the password <code>TripPlanner!2026</code>, e.g. <code>ayla.demir@example.com</code>.</p>
+  <p>No account yet? <a href="{{ url_for('auth.register') }}">Create one</a></p>
+  <p class="muted">Demo accounts use the password <code>TripPlanner!2026</code>, for example <code>ayla.demir@example.com</code>.</p>
 {% endblock %}

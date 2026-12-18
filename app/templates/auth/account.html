@@ -1,11 +1,13 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf_field %}
 {% block title %}My account{% endblock %}
+{% block query_id %}Q-01, {% endblock %}
 {% block content %}
-  <h2>My account <span class="badge">{{ g.user.system_role }}</span></h2>
+  <div class="page-head"><h2>My account{% if g.user.system_role == 'admin' %} <span class="badge">admin</span>{% endif %}</h2></div>
 
-  <form method="post" action="{{ url_for('auth.account') }}" class="card">
-    <b>Profile</b>
+  <div class="halves">
+  <form method="post" action="{{ url_for('auth.account') }}" class="panel">
+    <h2>Profile</h2>
     {{ csrf_field() }}
     <label for="display_name">Name</label>
     <input id="display_name" name="display_name" maxlength="80" value="{{ form.display_name or '' }}" required>
@@ -14,8 +16,8 @@
     <button>Save profile</button>
   </form>
 
-  <form method="post" action="{{ url_for('auth.change_password') }}" class="card">
-    <b>Change password</b>
+  <form method="post" action="{{ url_for('auth.change_password') }}" class="panel">
+    <h2>Change password</h2>
     {{ csrf_field() }}
     <label for="current_password">Current password</label>
     <input id="current_password" name="current_password" type="password" autocomplete="current-password" required>
@@ -26,19 +28,22 @@
     <button>Change password</button>
   </form>
 
-  <h2>Close account (Q-01)</h2>
+  </div>
+
+  <section class="panel">
+  <h2>Close account</h2>
   {% if blockers %}
     <p>You cannot close your account until these trips are settled:</p>
     <ul>
       {% for b in blockers %}
         <li><a href="{{ url_for('members.list_members', trip_id=b.trip_id) }}">{{ b.name }}</a>:
           {% if b.is_organizer %}you are the organizer{{ ', ' if b.balance != 0 or b.has_pending }}{% endif %}
-          {% if b.balance != 0 %}your balance is {{ b.balance }}{{ ', ' if b.has_pending }}{% endif %}
+          {% if b.balance != 0 %}your balance is {{ '{:,.2f}'.format(b.balance) }}{{ ', ' if b.has_pending }}{% endif %}
           {% if b.has_pending %}a payment is pending{% endif %}</li>
       {% endfor %}
     </ul>
   {% else %}
-    <form method="post" action="{{ url_for('auth.close_account') }}" class="card"
+    <form method="post" action="{{ url_for('auth.close_account') }}"
           onsubmit="return confirm('Close your account? This cannot be undone.')">
       {{ csrf_field() }}
       <p class="muted">You leave all your trips. Shared expenses and payments stay, but your name, e-mail
@@ -48,4 +53,5 @@
       <button class="danger">Close my account</button>
     </form>
   {% endif %}
+  </section>
 {% endblock %}

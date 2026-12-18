@@ -1,28 +1,62 @@
+{% from "_macros.html" import date_range, icon %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Trip Planner{% endblock %} · Trip Planner</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
-<body>
-<header class="topbar">
-  <a class="brand" href="{{ nav_url('trips.index') or '/' }}">Trip Planner</a>
-  <nav>
+<body{% if not g.user %} class="guest"{% endif %}>
+<header class="side">
+  <a class="brand" href="{{ nav_url('trips.index') or '/' }}">{{ icon('logo') }}Trip Planner</a>
+  {% if not g.user %}<p class="pitch">Plan the trip together.</p>{% endif %}
+
+  {# nav_url() returns None for a page that does not exist (yet), so its link is hidden. #}
+  {# A page that is not in the menu marks the page it belongs to. #}
+  {% set parent = {'trips.edit': 'trips.overview', 'activities.edit': 'activities.list_activities',
+                   'expenses.create': 'expenses.list_expenses', 'expenses.detail': 'expenses.list_expenses',
+                   'expenses.edit': 'expenses.list_expenses', 'settlements.edit': 'settlements.balances',
+                   'reservations.create': 'reservations.list_reservations', 'reservations.edit': 'reservations.list_reservations',
+                   'reservations.detail': 'reservations.list_reservations'}.get(request.endpoint, request.endpoint) %}
+  {% macro page_link(endpoint, label, symbol) %}
+    {% set url = nav_url(endpoint, trip_id=g.trip.trip_id) if g.trip else nav_url(endpoint) %}
+    {% if url %}<a href="{{ url }}"{% if parent == endpoint %} class="active" aria-current="{{ 'page' if request.endpoint == endpoint else 'true' }}"{% endif %}>{{ icon(symbol) }}{{ label }}</a>{% endif %}
+  {% endmacro %}
+
+  {% if g.trip %}
+    <nav class="pages" aria-label="Trip pages">
+      {{ page_link('trips.overview', 'Overview', 'map-trifold') }}
+      <p>Plan</p>
+      {{ page_link('activities.itinerary', 'Itinerary', 'calendar-dots') }}
+      {{ page_link('activities.list_activities', 'Activities', 'list-checks') }}
+      {{ page_link('reservations.list_reservations', 'Reservations', 'ticket') }}
+      <p>Money</p>
+      {{ page_link('expenses.list_expenses', 'Expenses', 'receipt') }}
+      {{ page_link('settlements.balances', 'Balances & payments', 'scales') }}
+      {{ page_link('settlements.payers_report', 'Who pays most', 'crown-simple') }}
+      {{ page_link('expenses.above_average_report', 'Costly shares', 'chart-bar') }}
+      <p>People</p>
+      {{ page_link('members.list_members', 'Members', 'users-three') }}
+    </nav>
+    {# On a phone the pages scroll sideways; bring the open one into view. #}
+    <script>{ const open = document.querySelector('.pages .active'); if (open) open.parentNode.scrollLeft = open.offsetLeft - 16; }</script>
+  {% endif %}
+
+  <nav class="user" aria-label="Account">
     {% if g.user %}
-      {# nav_url() returns None for a page that does not exist (yet), so its link is hidden. #}
+      {% if g.trip %}<a href="{{ nav_url('trips.index') or '/' }}">{{ icon('suitcase-rolling') }}<span>All trips</span></a>{% endif %}
       {% set admin_url = nav_url('admin.list_accounts') if g.user.system_role == 'admin' %}
-      {% if admin_url %}<a href="{{ admin_url }}">Admin</a>{% endif %}
+      {% if admin_url %}<a href="{{ admin_url }}">{{ icon('gear-six') }}<span>Admin</span></a>{% endif %}
       {% set account_url = nav_url('auth.account') %}
-      {% if account_url %}<a href="{{ account_url }}" title="My account">{{ g.user.display_name }}</a>
-      {% else %}<span class="muted">{{ g.user.display_name }}</span>{% endif %}
+      {% if account_url %}<a href="{{ account_url }}" title="My account">{{ icon('user') }}<span>{{ g.user.display_name }}</span></a>
+      {% else %}<span>{{ g.user.display_name }}</span>{% endif %}
       {% set logout_url = nav_url('auth.logout') %}
       {% if logout_url %}
         <form method="post" action="{{ logout_url }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="link">Log out</button>
+          <button class="link" title="Log out">{{ icon('sign-out') }}<span>Log out</span></button>
         </form>
       {% endif %}
     {% else %}
@@ -33,23 +67,12 @@
 </header>
 
 <main>
-  {% if g.trip %}
-    <div class="trip-head">
-      <h1>{{ g.trip.name }} <span class="badge">{{ g.trip.trip_status }}</span></h1>
-      <p class="muted">{{ g.trip.destination }} · {{ g.trip.start_date }} – {{ g.trip.end_date }} · {{ g.trip.currency }}</p>
-      <nav class="tabs">
-        {% for endpoint, label in [
-            ('trips.overview', 'Overview'), ('members.list_members', 'Members'),
-            ('activities.list_activities', 'Activities'), ('activities.itinerary', 'Itinerary'),
-            ('reservations.list_reservations', 'Reservations'),
-            ('expenses.list_expenses', 'Expenses'), ('settlements.balances', 'Balances & payments'),
-            ('expenses.above_average_report', 'Q-05 report'), ('settlements.payers_report', 'Q-06 report')] %}
-          {% set url = nav_url(endpoint, trip_id=g.trip.trip_id) %}
-          {% if url %}<a href="{{ url }}" class="{{ 'active' if request.endpoint == endpoint }}">{{ label }}</a>{% endif %}
-        {% endfor %}
-      </nav>
-    </div>
-  {% endif %}
+  {% block trip_head %}
+    {% if g.trip %}
+      <h1 class="trip-name">{{ g.trip.name }}{% if g.trip.trip_status != 'active' %} <span class="badge">{{ g.trip.trip_status }}</span>{% endif %}
+        <span>{{ date_range(g.trip.start_date, g.trip.end_date) }}</span></h1>
+    {% endif %}
+  {% endblock %}
 
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category, message in messages %}
@@ -67,7 +90,7 @@
   {% endif %}
   {% if g.sql_log %}
     <details class="sql">
-      <summary>SQL executed by this page ({{ g.sql_log | length }} statements)</summary>
+      <summary>SQL executed by this page ({% block query_id %}{% endblock %}{{ g.sql_log | length }} statements)</summary>
       <pre>{{ g.sql_log | join('\n\n') }}</pre>
     </details>
   {% endif %}

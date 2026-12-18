@@ -29,3 +29,75 @@
 {% macro dt_local(value) -%}
   {{ value if value is string else (value.strftime('%Y-%m-%dT%H:%M') if value else '') }}
 {%- endmacro %}
+
+{# "24–29 January 2027", and longer forms when the month or the year changes. #}
+{% macro date_range(first, last) -%}
+  {% if first.year != last.year %}{{ first.day }} {{ first.strftime('%B %Y') }}
+  {%- elif first.month != last.month %}{{ first.day }} {{ first.strftime('%B') }}
+  {%- elif first != last %}{{ first.day }}{% endif %}
+  {%- if first != last %}{{ ' – ' if first.month != last.month or first.year != last.year else '–' }}{% endif %}
+  {{- last.day }} {{ last.strftime('%B %Y') }}
+{%- endmacro %}
+
+{% macro icon(name) -%}
+  <svg class="icon" aria-hidden="true"><use href="{{ url_for('static', filename='icons.svg') }}#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{# Balances around one zero line. Each entry: name, amount, is_me, note. #}
+{% macro zero_line(entries, currency) -%}
+  {% set largest = (entries | map(attribute='amount') | map('abs') | max) or 1 %}
+  <ul class="zero">
+    <li class="sides"><span>Owes the group</span><span>Is owed by the group</span></li>
+    {% for e in entries %}
+      <li class="{{ 'owed' if e.amount > 0 else ('owes' if e.amount < 0 else 'even') }}">
+        <span class="who">{% if e.is_me %}<b>{{ e.name }} (you)</b>{% else %}{{ e.name }}{% endif %}
+          {%- if e.note %}<small>{{ e.note }}</small>{% endif %}</span>
+        <span class="amount">
+          {%- if e.amount %}<i style="--part: {{ '%.4f' | format((e.amount | abs / largest) | float) }}"></i>{% endif -%}
+          <span class="num {{ 'pos' if e.amount > 0 else ('neg' if e.amount < 0) }}">{{ money(e.amount, currency) }}</span></span>
+      </li>
+    {% endfor %}
+  </ul>
+{%- endmacro %}
+
+{% macro day(value) -%}
+  {{ value.day }} {{ value.strftime('%b %Y') }}
+{%- endmacro %}
+
+{% macro when(value) -%}
+  {% if value %}{{ day(value) }}, {{ value.strftime('%H:%M') }}{% else %}–{% endif %}
+{%- endmacro %}
+
+{# The round symbol of an expense category or a reservation type, in its own colour. #}
+{% macro pin(kind) -%}
+  <span class="pin {{ kind }}">{{ kind_icon(kind) }}</span>
+{%- endmacro %}
+
+{% macro kind_icon(kind) -%}
+  {{ icon({'accommodation': 'bed', 'transport': 'path', 'activities': 'map-pin', 'activity': 'map-pin',
+           'food': 'fork-knife', 'shopping': 'shopping-bag'}.get(kind, 'dots-three-circle')) }}
+{%- endmacro %}
+
+{% macro initials(name) -%}
+  {% set words = name.split() %}{{ words[0][0] }}{{ words[-1][0] if words | length > 1 }}
+{%- endmacro %}
+
+{# One reservation, drawn like a ticket. #}
+{% macro ticket(r, trip_id) -%}
+  {% set url = url_for('reservations.detail', trip_id=trip_id, reservation_id=r.reservation_id) %}
+  <article class="ticket {{ r.reservation_status }}">
+    <header class="{{ r.reservation_type }}">{{ kind_icon(r.reservation_type) }}<span>{{ r.reservation_type | capitalize }}</span><span>{{ r.starts_at.strftime('%a') }} {{ r.starts_at.day }} {{ r.starts_at.strftime('%b') }}</span></header>
+    <div class="ticket-body">
+      <h2><a href="{{ url }}">{{ r.title }}</a></h2>
+      <p>{{ r.provider or 'No provider' }}</p>
+      <dl class="ticket-times">
+        <div><dt>Starts</dt><dd class="num"><b>{{ r.starts_at.strftime('%H:%M') }}</b></dd></div>
+        {% if r.ends_at %}<div><dt>Ends{% if r.ends_at.date() != r.starts_at.date() %} {{ r.ends_at.strftime('%a') }} {{ r.ends_at.day }} {{ r.ends_at.strftime('%b') }}{% endif %}</dt><dd class="num"><b>{{ r.ends_at.strftime('%H:%M') }}</b></dd></div>{% endif %}
+      </dl>
+    </div>
+    <dl class="ticket-stub">
+      <div><dt>Booking</dt><dd>{{ r.booking_reference or '–' }}</dd></div>
+      <div><span class="badge {{ r.reservation_status }}">{{ r.reservation_status }}</span></div>
+    </dl>
+  </article>
+{%- endmacro %}
