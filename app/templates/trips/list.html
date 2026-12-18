@@ -1,47 +1,57 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, dt %}
+{% from "_macros.html" import csrf_field, date_range, day %}
 {% block title %}My trips{% endblock %}
-{% block content %}
-  <h2>My trips</h2>
-  <p><a href="{{ url_for('trips.create') }}">+ New trip</a></p>
 
-  {% if invitations %}
-    <h3>Invitations</h3>
-    <table>
-      <tr><th>Trip</th><th>Destination</th><th>Invited by</th><th>Expires</th><th></th></tr>
-      {% for inv in invitations %}
-        <tr>
-          <td>{{ inv.name }}</td>
-          <td>{{ inv.destination }}</td>
-          <td>{{ inv.invited_by }}</td>
-          <td>{{ dt(inv.invitation_expires_at) }}</td>
-          <td>
-            <form method="post" action="{{ url_for('members.respond_invitation', trip_id=inv.trip_id) }}" class="inline">
-              {{ csrf_field() }}
-              <button name="action" value="accept">Accept</button>
-              <button name="action" value="decline" class="secondary">Decline</button>
-            </form>
-          </td>
-        </tr>
-      {% endfor %}
-    </table>
-  {% endif %}
-  <table>
-    <tr><th>Trip</th><th>Destination</th><th>Dates</th><th>Currency</th>
-        <th class="num">Members</th><th>Status</th><th>Role</th></tr>
-    {% for t in trips %}
-      <tr>
-        <td><a href="{{ url_for('trips.overview', trip_id=t.trip_id) }}">{{ t.name }}</a></td>
-        <td>{{ t.destination }}</td>
-        <td>{{ t.start_date }} – {{ t.end_date }}
-          {% if t.start_date > today %}<span class="muted">(upcoming)</span>{% endif %}</td>
-        <td>{{ t.currency }}</td>
-        <td class="num">{{ t.active_members }}</td>
-        <td><span class="badge">{{ t.trip_status }}</span></td>
-        <td>{{ 'organizer' if t.is_organizer else 'member' }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="7" class="muted">You are not an active member of any trip yet.</td></tr>
+{% macro trip_rows(rows) %}
+  <ul class="trips">
+    {% for t in rows %}
+      <li><a href="{{ url_for('trips.overview', trip_id=t.trip_id) }}">
+        <span class="date"><b>{{ t.start_date.day }}</b> {{ t.start_date.strftime('%b %Y') }}</span>
+        <span class="name"><b>{{ t.name }}</b>{% if t.trip_status != 'active' %} <span class="badge">{{ t.trip_status }}</span>{% endif %}
+          <small>{{ t.destination }}, {{ date_range(t.start_date, t.end_date) }}</small></span>
+        <span class="more">{{ t.active_members }} {{ 'member' if t.active_members == 1 else 'members' }}, {{ t.currency }}
+          <small>{{ 'You organize this trip' if t.is_organizer }}</small></span>
+      </a></li>
     {% endfor %}
-  </table>
+  </ul>
+{% endmacro %}
+
+{% block content %}
+  {% set coming = trips | selectattr('trip_status', 'equalto', 'active') | selectattr('end_date', 'ge', today) | sort(attribute='start_date') %}
+  <div class="page-head"><h2>My trips</h2><a class="button" href="{{ url_for('trips.create') }}">New trip</a></div>
+
+  {% for inv in invitations %}
+    <section class="panel invite">
+      <div><h2>{{ inv.name }}</h2>
+        <p>{{ inv.invited_by }} invited you to {{ inv.destination }}. <span class="muted">Answer by {{ day(inv.invitation_expires_at) }}.</span></p></div>
+      <form method="post" action="{{ url_for('members.respond_invitation', trip_id=inv.trip_id) }}" class="actions">
+        {{ csrf_field() }}
+        <button name="action" value="accept">Accept</button>
+        <button name="action" value="decline" class="secondary">Decline</button>
+      </form>
+    </section>
+  {% endfor %}
+
+  {% if coming %}
+    {% set t = coming[0] %}
+    <a class="cover" href="{{ url_for('trips.overview', trip_id=t.trip_id) }}">
+      <span class="cover-top">
+        <span><strong>{{ t.name }}</strong>
+          <span class="where">{{ t.destination }}, {{ date_range(t.start_date, t.end_date) }}</span>
+          <span class="where">{{ t.active_members }} {{ 'member' if t.active_members == 1 else 'members' }}{{ ', you organize this trip' if t.is_organizer }}</span></span>
+        {% set left = (t.start_date - today).days %}
+        <span class="countdown">{% if left > 0 %}<b>{{ left }}</b> {{ 'day' if left == 1 else 'days' }} to go{% else %}<b>Day {{ 1 - left }}</b> of {{ (t.end_date - t.start_date).days + 1 }}{% endif %}</span>
+      </span>
+    </a>
+    {{ trip_rows(coming[1:]) if coming | length > 1 }}
+  {% endif %}
+
+  {% set earlier = [] %}
+  {% for t in trips if t not in coming %}{{- earlier.append(t) or '' -}}{% endfor %}
+  {% if earlier %}
+    <h2>Past and archived</h2>
+    {{ trip_rows(earlier) }}
+  {% elif not trips %}
+    <p class="muted">You are not an active member of any trip yet. Create one, or ask a friend for an invitation.</p>
+  {% endif %}
 {% endblock %}

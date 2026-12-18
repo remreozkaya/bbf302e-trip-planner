@@ -1,47 +1,33 @@
 {% extends "base.html" %}
-{% from "_macros.html" import dt %}
+{% from "_macros.html" import icon, ticket, when %}
 {% block title %}Reservations · {{ trip.name }}{% endblock %}
+{% block query_id %}Q-07, {% endblock %}
 {% block content %}
-  <h2>Reservations</h2>
+  <div class="page-head"><h2>Reservations</h2></div>
 
-  <h3>Overlapping confirmed reservations <span class="muted">(Q-07)</span></h3>
-  <p class="muted">Flagged for review, not errors: two rooms for different travellers may overlap
-    on purpose. A booking that ends exactly when the next one starts does not count.</p>
-  <table>
-    <tr><th>Type</th><th>Reservation</th><th>Overlaps with</th><th>From</th><th>Until</th></tr>
-    {% for row in overlaps %}
-      <tr>
-        <td>{{ row.reservation_type }}</td>
-        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.first_id) }}">{{ row.first_title }}</a>
-          <span class="muted">{{ row.first_created_by }}</span></td>
-        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.second_id) }}">{{ row.second_title }}</a>
-          <span class="muted">{{ row.second_created_by }}</span></td>
-        <td>{{ dt(row.overlap_starts) }}</td>
-        <td>{{ dt(row.overlap_ends) }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="5" class="muted">Nothing to review.</td></tr>
-    {% endfor %}
-  </table>
+  <section class="panel check">
+    {{ icon('warning-circle' if overlaps else 'ticket') }}
+    <div><h2>Overlapping confirmed reservations</h2>
+      {% if overlaps %}
+        <ul class="plain">
+          {% for row in overlaps %}
+            <li><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.first_id) }}">{{ row.first_title }}</a> and
+              <a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=row.second_id) }}">{{ row.second_title }}</a>
+              <small>{{ row.reservation_type | capitalize }}, {{ when(row.overlap_starts) }} to {{ when(row.overlap_ends) }}. Added by {{ row.first_created_by }}
+                {%- if row.first_created_by != row.second_created_by %} and {{ row.second_created_by }}{% endif %}</small></li>
+          {% endfor %}
+        </ul>
+        <p class="muted">This is not always a mistake: two rooms for different people may overlap on purpose.</p>
+      {% else %}
+        <p>Nothing to review. A booking that starts exactly when another one ends does not count.</p>
+      {% endif %}</div>
+  </section>
 
-  <h3>All reservations</h3>
-  <p><a href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">+ Add a reservation</a></p>
-  <table>
-    <tr><th>Starts</th><th>Ends</th><th>Type</th><th>Title</th><th>Provider</th>
-        <th>Reference</th><th>Status</th><th>Added by</th></tr>
-    {% for r in reservations %}
-      <tr>
-        <td>{{ dt(r.starts_at) }}</td>
-        <td>{{ dt(r.ends_at) }}</td>
-        <td>{{ r.reservation_type }}</td>
-        <td><a href="{{ url_for('reservations.detail', trip_id=trip.trip_id, reservation_id=r.reservation_id) }}">{{ r.title }}</a></td>
-        <td>{{ r.provider or '–' }}</td>
-        <td>{{ r.booking_reference or '–' }}</td>
-        <td><span class="badge">{{ r.reservation_status }}</span></td>
-        <td>{{ r.created_by }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="8" class="muted">No reservations yet.</td></tr>
-    {% endfor %}
-  </table>
+  <div class="page-head small"><h2>All reservations</h2>
+    {% if trip.trip_status == 'active' %}<a class="button" href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">Add a reservation</a>{% endif %}</div>
+  {% if reservations %}
+    <div class="tickets">{% for r in reservations %}{{ ticket(r, trip.trip_id) }}{% endfor %}</div>
+  {% else %}
+    <p class="muted">No reservations yet.</p>
+  {% endif %}
 {% endblock %}

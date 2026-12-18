@@ -1,47 +1,236 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money, dt, post_button %}
+{% from "_macros.html" import date_range, icon, initials, kind_icon, money, post_button, zero_line %}
 {% block title %}Overview · {{ g.trip.name }}{% endblock %}
+{% block query_id %}Q-03, {% endblock %}
+{% set d = dashboard %}
+{% set trip = g.trip %}
+{% set is_open = trip.trip_status == 'active' %}
+
+{# The page of a reservation, or the itinerary for an activity. #}
+{% macro entry_url(e) -%}
+  {{ url_for('reservations.detail', trip_id=g.trip.trip_id, reservation_id=e.reservation_id) if e.reservation_id
+     else url_for('activities.itinerary', trip_id=g.trip.trip_id) }}
+{%- endmacro %}
+
+{% block trip_head %}
+  {% set length = (trip.end_date - trip.start_date).days + 1 %}
+  <header class="cover">
+    <div class="cover-top">
+      <div>
+        <h1>{{ trip.name }}{% if not is_open %} <span class="badge">{{ trip.trip_status }}</span>{% endif %}</h1>
+        <p class="where">{{ trip.destination }}, {{ date_range(trip.start_date, trip.end_date) }}</p>
+      </div>
+      <p class="countdown">
+        {% if today < trip.start_date %}{% set left = (trip.start_date - today).days %}<b>{{ left }}</b> {{ 'day' if left == 1 else 'days' }} to go
+        {% elif today <= trip.end_date %}<b>Day {{ (today - trip.start_date).days + 1 }}</b> of {{ length }}
+        {% else %}<b>{{ length }}</b> {{ 'day' if length == 1 else 'days' }}, finished{% endif %}</p>
+    </div>
+    <div class="cover-bottom">
+      <a class="people" href="{{ url_for('members.list_members', trip_id=trip.trip_id) }}" aria-label="{{ d.active_members }} members, organized by {{ d.organizer }}">
+        {% for p in people[:7] %}<span title="{{ p.display_name }}">{{ initials(p.display_name) }}</span>{% endfor %}
+        {% if people | length > 7 %}<span>+{{ people | length - 7 }}</span>{% endif %}
+        <small>Organized by {{ d.organizer }}</small></a>
+      {% if is_open %}
+        <p class="actions">
+          <a class="button main" href="{{ url_for('expenses.create', trip_id=trip.trip_id) }}">Add expense</a>
+          <a class="button" href="{{ url_for('activities.list_activities', trip_id=trip.trip_id) }}">Propose activity</a>
+          <a class="button" href="{{ url_for('reservations.create', trip_id=trip.trip_id) }}">Add reservation</a>
+        </p>
+      {% endif %}
+    </div>
+    {% if 1 < length <= 31 %}
+      <ol class="way" aria-hidden="true">
+        {% for day in days %}<li class="{{ 'today' if day.is_today }}{{ ' past' if day.day < today }}" title="{{ day.day.strftime('%A') }} {{ day.day.day }}"></li>{% endfor %}
+      </ol>
+    {% endif %}
+  </header>
+{% endblock %}
+
 {% block content %}
-  <h2>Dashboard <span class="muted">(Q-03)</span></h2>
-  <div class="grid">
-    <div class="stat">Members <b>{{ dashboard.active_members }}</b>
-      <span class="muted">active · {{ dashboard.open_invitations }} open invitation(s)<br>
-        Organizer: {{ dashboard.organizer }}</span></div>
-    <div class="stat">Upcoming activities <b>{{ dashboard.activities_ahead }}</b>
-      <span class="muted">{% if dashboard.next_activity %}Next: {{ dashboard.next_activity }}<br>
-        {{ dt(dashboard.next_activity_at) }}{% else %}Nothing scheduled ahead{% endif %}</span></div>
-    <div class="stat"><a href="{{ url_for('reservations.list_reservations', trip_id=g.trip.trip_id) }}">Reservations</a>
-      <b>{{ dashboard.reservations }}</b>
-      <span class="muted">{{ dashboard.reservations_confirmed }} confirmed ·
-        {{ dashboard.reservations_pending }} pending · {{ dashboard.reservations_cancelled }} cancelled</span></div>
-    <div class="stat">Spending <b>{{ money(dashboard.total_spent, dashboard.currency) }}</b>
-      <span class="muted">{{ dashboard.spending_by_category or 'No expenses yet' }}</span></div>
-    <div class="stat">Confirmed payments <b>{{ money(dashboard.payments_confirmed, dashboard.currency) }}</b>
-      <span class="muted">{{ money(dashboard.payments_pending, dashboard.currency) }} pending ·
-        {{ dashboard.payments_rejected }} rejected</span></div>
-    <div class="stat">Your balance
-      <b class="{{ 'pos' if dashboard.my_balance > 0 else ('neg' if dashboard.my_balance < 0) }}">{{ money(dashboard.my_balance, dashboard.currency) }}</b>
-      <span class="muted">{{ 'the group owes you' if dashboard.my_balance > 0 else ('you owe the group' if dashboard.my_balance < 0 else 'settled') }}</span></div>
+<div class="columns">
+  <div class="column aside">
+    {% for e in plan if e.is_ahead %}{% if loop.first %}
+      <article class="ticket">
+        <header class="{{ e.kind }}">{{ kind_icon(e.kind) }}<span>Next up</span><span>{{ e.starts_at.strftime('%a') }} {{ e.starts_at.day }} {{ e.starts_at.strftime('%b') }}</span></header>
+        <div class="ticket-body">
+          <h2>{{ e.title }}</h2>
+          {% if e.place %}<p>{{ e.place }}</p>{% endif %}
+          <dl class="ticket-times">
+            <div><dt>Starts</dt><dd class="num"><b>{{ e.starts_at.strftime('%H:%M') }}</b></dd></div>
+            {% if e.ends_at %}<div><dt>Ends{% if e.last_column != e.first_column %} {{ e.ends_at.strftime('%a') }} {{ e.ends_at.day }}{% endif %}</dt><dd class="num"><b>{{ e.ends_at.strftime('%H:%M') }}</b></dd></div>{% endif %}
+          </dl>
+        </div>
+        <dl class="ticket-stub">
+          {% if e.booking_reference %}<div><dt>Booking</dt><dd>{{ e.booking_reference }}</dd></div>
+          {% elif e.reservation_id %}<div><dt>Booking</dt><dd>{{ 'Not confirmed' if e.is_pending else 'Confirmed' }}</dd></div>
+          {% else %}<div><dt>Going</dt><dd>{{ e.going }} of {{ d.active_members }}</dd></div>{% endif %}
+          <div><a href="{{ entry_url(e) }}">Details</a></div>
+        </dl>
+      </article>
+    {% endif %}{% endfor %}
+
+    <section class="panel my-balance">
+      <h2>Your balance</h2>
+      <p class="figure num {{ 'pos' if d.my_balance > 0 else ('neg' if d.my_balance < 0) }}">{{ money(d.my_balance, d.currency) }}</p>
+      <p>{{ 'The group owes you this' if d.my_balance > 0 else ('You owe this to the group' if d.my_balance < 0 else 'You are settled') }}</p>
+      {% if d.payments_confirmed or d.payments_pending %}
+        <p class="muted">Paid back in the group: {{ money(d.payments_confirmed, d.currency) }}
+          {%- if d.payments_pending %}, and {{ money(d.payments_pending, d.currency) }} not confirmed yet{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <section class="panel spending-panel">
+      <h2>Spending</h2>
+      {% if d.spending_by_category %}
+        {% set parts = d.spending_by_category.split(', ') %}
+        {% set all = d.total_spent | float %}
+        <div class="spending">
+          <div class="ring">
+            {# The circle is 100 units long, so a percentage is also a length. #}
+            <svg viewBox="0 0 42 42" aria-hidden="true">
+              {% set ns = namespace(start=0) %}
+              {% for part in parts %}
+                {% set category, total = part.rsplit(' ', 1) %}
+                {% set share = 100 * (total | float) / all %}
+                <circle class="{{ category }}" cx="21" cy="21" r="15.9155" stroke-dasharray="{{ '%.2f' | format([share - (0.8 if parts | length > 1 else 0), 0.3] | max) }} 100" stroke-dashoffset="-{{ '%.2f' | format(ns.start) }}"></circle>
+                {% set ns.start = ns.start + share %}
+              {% endfor %}
+            </svg>
+            <p><b class="num">{{ '{:,.2f}'.format(d.total_spent) }}</b>{{ d.currency }} in total</p>
+          </div>
+          <ul class="parts">
+            {% for part in parts %}
+              {% set category, total = part.rsplit(' ', 1) %}
+              <li class="{{ category }}"><span>{{ category | capitalize }}</span>
+                <span class="num muted">{{ (100 * (total | float) / all) | round | int }}%</span>
+                <span class="num">{{ '{:,.2f}'.format(total | float) }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% else %}
+        <p>No expenses yet. <a href="{{ url_for('expenses.create', trip_id=trip.trip_id) }}">Add the first one</a></p>
+      {% endif %}
+    </section>
   </div>
 
-  <h2>Open balances</h2>
-  {% if balances %}
-    <table>
-      <tr><th>Member</th><th class="num">Balance</th></tr>
-      {% for name, amount in balances %}
-        <tr><td>{{ name }}</td><td class="num {{ 'pos' if amount > 0 else 'neg' }}">{{ money(amount, dashboard.currency) }}</td></tr>
-      {% endfor %}
-    </table>
-  {% else %}
-    <p class="muted">Everybody is settled.</p>
-  {% endif %}
+  <div class="column">
+    <section class="panel todo-panel">
+      <h2>Waiting for you</h2>
+      <ul class="todo">
+        {% if is_open %}
+          {% for p in to_confirm %}
+            <li>{{ icon('receipt') }}<span>{{ p.sender }} says they paid you <b class="num">{{ money(p.amount, d.currency) }}</b></span>
+              <a href="{{ url_for('settlements.balances', trip_id=trip.trip_id) }}#payment-{{ p.settlement_id }}">Confirm or reject</a></li>
+          {% endfor %}
+          {% if to_vote %}
+            <li>{{ icon('list-checks') }}<span>{{ to_vote[0].title }}{{ ' and ' ~ (to_vote | length - 1) ~ ' more' if to_vote | length > 1 }} {{ 'need' if to_vote | length > 1 else 'needs' }} your vote</span>
+              <a href="{{ url_for('activities.list_activities', trip_id=trip.trip_id) }}">Vote</a></li>
+          {% endif %}
+          {% if d.my_balance < 0 %}
+            <li>{{ icon('scales') }}<span>You owe the group <b class="num">{{ money(-d.my_balance, d.currency) }}</b></span>
+              <a href="{{ url_for('settlements.balances', trip_id=trip.trip_id) }}#record">Record a payment</a></li>
+          {% endif %}
+          {% if d.reservations_pending %}
+            <li>{{ icon('ticket') }}<span>{{ d.reservations_pending }} {{ 'reservation is' if d.reservations_pending == 1 else 'reservations are' }} not confirmed</span>
+              <a href="{{ url_for('reservations.list_reservations', trip_id=trip.trip_id) }}">Check</a></li>
+          {% endif %}
+          {% if d.open_invitations and trip.is_organizer %}
+            <li>{{ icon('users-three') }}<span>{{ d.open_invitations }} {{ 'invitation has' if d.open_invitations == 1 else 'invitations have' }} no answer yet</span>
+              <a href="{{ url_for('members.list_members', trip_id=trip.trip_id) }}">See members</a></li>
+          {% endif %}
+        {% endif %}
+        <li class="none">Nothing. You are up to date with this trip</li>
+      </ul>
+    </section>
 
-  {% if g.trip.is_organizer %}
-    <h3>Organizer actions</h3>
-    <p class="actions">
-      <a href="{{ url_for('trips.edit', trip_id=g.trip.trip_id) }}">Edit trip or archive it</a>
-      {{ post_button(url_for('trips.delete', trip_id=g.trip.trip_id), 'Delete trip',
-                     'Delete this trip and its activities and reservations?', 'danger') }}
-    </p>
-  {% endif %}
+    {% set count = days | length %}
+    <section class="panel plan">
+      <h2>Day by day</h2>
+      <input type="radio" name="plan-view" id="as-timeline"{{ ' checked' if count <= 7 }}>
+      <input type="radio" name="plan-view" id="as-days"{{ ' checked' if count > 7 }}>
+      <div class="switch"><label for="as-timeline">Timeline</label><label for="as-days">Days</label></div>
+
+      {# View 1: one column per day, one line per booking or activity. #}
+      <div class="map" style="--days: {{ count }}" tabindex="0" role="group" aria-label="Plan and spending for each day">
+        <ol class="map-days">
+          {% for day in days %}<li{% if day.is_today %} class="today"{% endif %}>{{ day.day.strftime('%a') }} <b>{{ day.day.day }}</b>{{ ' ' ~ day.day.strftime('%b') if day.day.day == 1 }}</li>{% endfor %}
+        </ol>
+        <ul class="map-lines">
+          {% for e in plan if e.last_column >= 1 and e.first_column <= count %}
+            <li class="{{ e.kind }}{{ ' pending' if e.is_pending }}" style="grid-column: {{ [e.first_column, 1] | max }} / {{ [e.last_column, count] | min + 1 }}">
+              <a href="{{ entry_url(e) }}">{{ e.title }}{{ ', not confirmed' if e.is_pending }}</a>
+              <small>{{ e.starts_at.strftime('%H:%M') }}
+                {%- if e.ends_at %} – {% if e.last_column != e.first_column %}{{ e.ends_at.strftime('%a') }} {{ e.ends_at.day }}, {% endif %}{{ e.ends_at.strftime('%H:%M') }}{% endif %}</small>
+            </li>
+          {% else %}
+            <li class="empty" style="grid-column: 1 / -1">Nothing is booked or scheduled yet</li>
+          {% endfor %}
+        </ul>
+        {% set top = days | map(attribute='spent') | max %}
+        {% if top %}
+          <ol class="map-spent" aria-label="Spent per day in {{ d.currency }}">
+            {% for day in days %}
+              <li title="{{ day.day.strftime('%A') }} {{ day.day.day }}: {{ money(day.spent, d.currency) }}"><i style="--part: {{ '%.4f' | format((day.spent / top) | float) }}"></i>
+                <span class="num">{{ '{:,.0f}'.format(day.spent) if day.spent else '–' }}</span></li>
+            {% endfor %}
+          </ol>
+        {% endif %}
+      </div>
+
+      {# View 2: the same days as a list of stops. A long trip leaves its empty days out. #}
+      {% set is_long = count > 14 %}
+      <ol class="day-list">
+        {% for day in days if day.stops or day.spent or not is_long %}
+          <li{% if day.is_today %} class="today"{% endif %}>
+            <div class="day-name"><b>{{ day.day.day }} {{ day.day.strftime('%b') }}</b> {{ day.day.strftime('%A') }}
+              {% if day.spent %}<small class="num">{{ money(day.spent, d.currency) }} spent</small>{% endif %}</div>
+            {% if day.stops %}
+              <ul class="stops">
+                {% for stop in day.stops %}
+                  {% set e = stop.entry %}
+                  <li class="{{ e.kind }}{{ ' pending' if e.is_pending }}">
+                    <span class="pin">{{ kind_icon(e.kind) }}</span>
+                    <span class="at num">{{ stop.at.strftime('%H:%M') }}</span>
+                    <span class="what">{{ 'End of ' if stop.is_end }}<a href="{{ entry_url(e) }}">{{ e.title }}</a>{{ ', not confirmed' if e.is_pending }}
+                      <small>{{ e.place or '' }}
+                        {%- if not stop.is_end and e.ends_at %}{{ ', ' if e.place }}until {% if e.last_column != e.first_column %}{{ e.ends_at.strftime('%A') }} {% endif %}{{ e.ends_at.strftime('%H:%M') }}{% endif %}
+                        {%- if e.going %}, {{ e.going }} going{% endif %}</small></span>
+                  </li>
+                {% endfor %}
+              </ul>
+            {% else %}
+              <span class="free">Nothing planned</span>
+            {% endif %}
+          </li>
+        {% else %}
+          <li><span class="free">Nothing is planned yet</span></li>
+        {% endfor %}
+      </ol>
+
+      {% set other_days = d.total_spent - (days | sum(attribute='spent')) %}
+      <p class="muted">
+        {%- if is_long and plan %}Days without a plan or spending are left out of the day list. {% endif %}
+        {%- if other_days %}{{ money(other_days, d.currency) }} was spent before or after these days. {% endif %}
+        {%- for e in plan if e.last_column < 1 or e.first_column > count %}{{ 'Not on this plan: ' if loop.first }}{{ e.title }} ({{ e.starts_at.day }} {{ e.starts_at.strftime('%B') }}){{ ', ' if not loop.last }}{% endfor %}</p>
+    </section>
+
+    <section class="panel open-balances">
+      <h2>Open balances</h2>
+      {% if balances %}
+        {{ zero_line(balances, d.currency) }}
+        <p><a href="{{ url_for('settlements.balances', trip_id=trip.trip_id) }}">See all payments</a></p>
+      {% else %}
+        <p>Everybody is settled</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% if trip.is_organizer %}
+  <div class="actions organizer">
+    <a href="{{ url_for('trips.edit', trip_id=trip.trip_id) }}">Edit trip or archive it</a>
+    {{ post_button(url_for('trips.delete', trip_id=trip.trip_id), 'Delete trip',
+                   'Delete this trip and its activities and reservations?', 'link neg') }}
+  </div>
+{% endif %}
 {% endblock %}

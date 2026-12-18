@@ -1,11 +1,15 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon %}
 {% block title %}Welcome{% endblock %}
 {% block content %}
-  <h2>Plan a trip together</h2>
-  <p>Share a trip with your friends: vote on activities, keep the reservations in one place
-    and split the costs so everybody knows who owes what.</p>
+  <h1>What you can do here</h1>
+  <ul class="offer">
+    <li>{{ icon('list-checks') }}<span><b>Vote on activities</b> and see who is going.</span></li>
+    <li>{{ icon('ticket') }}<span><b>Keep the reservations</b> in one place, with times and booking codes.</span></li>
+    <li>{{ icon('scales') }}<span><b>Split the costs</b>, so everybody knows who owes what.</span></li>
+  </ul>
   <p class="actions">
-    {% if nav_url('auth.login') %}<a href="{{ nav_url('auth.login') }}">Log in</a>{% endif %}
-    {% if nav_url('auth.register') %}<a href="{{ nav_url('auth.register') }}">Create an account</a>{% endif %}
+    {% if nav_url('auth.register') %}<a class="button" href="{{ nav_url('auth.register') }}">Create an account</a>{% endif %}
+    {% if nav_url('auth.login') %}<a class="button secondary" href="{{ nav_url('auth.login') }}">Log in</a>{% endif %}
   </p>
 {% endblock %}
