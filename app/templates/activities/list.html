@@ -1,50 +1,59 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, post_button, options, dt %}
+{% from "_macros.html" import csrf_field, post_button, options, when %}
 {% block title %}Activities · {{ trip.name }}{% endblock %}
+{% block query_id %}Q-02, {% endblock %}
+{% set is_open = trip.trip_status == 'active' %}
 {% block content %}
-  <h2>Activity ranking (Q-02)</h2>
-  <p class="muted">Score = yes votes − no votes. Activities with the same score share a rank.</p>
-  <table>
-    <tr><th class="num">Rank</th><th>Activity</th><th>Status</th><th>When</th><th class="num">Yes</th><th class="num">No</th>
-        <th class="num">Score</th><th class="num">Going</th><th>Your response</th><th></th></tr>
+  <div class="page-head"><div><h2>Activities</h2>
+    <p class="muted">Ranked by score: yes votes minus no votes. Equal scores share a rank.</p></div>
+    {% if is_open %}<a class="button" href="#propose">Propose activity</a>{% endif %}</div>
+  {% if not is_open %}<p class="note">This trip is archived, so voting and proposals are closed. The organizer can reopen it in the trip settings.</p>{% endif %}
+
+  <ol class="votes">
     {% for a in ranked %}
       {% set my = mine.get(a.activity_id) %}
-      <tr>
-        <td class="num">{{ a.rank }}</td>
-        <td><b>{{ a.title }}</b><br><span class="muted">{{ a.location or '' }} · by {{ a.proposed_by }}</span></td>
-        <td>{{ a.activity_status }}</td>
-        <td>{{ dt(a.starts_at) }}</td>
-        <td class="num">{{ a.yes_votes }}</td><td class="num">{{ a.no_votes }}</td>
-        <td class="num"><b>{{ a.score }}</b></td><td class="num">{{ a.going }}</td>
-        <td>
-          <form method="post" action="{{ url_for('activities.respond', trip_id=trip.trip_id, activity_id=a.activity_id) }}" class="inline">
+      <li class="panel">
+        <span class="rank num">{{ a.rank }}</span>
+        <div class="what">
+          <h2>{{ a.title }}{% if a.activity_status == 'scheduled' %} <span class="badge confirmed">scheduled</span>{% endif %}</h2>
+          <p>{{ a.location ~ ', ' if a.location }}{{ when(a.starts_at) if a.starts_at else 'no time yet' }}</p>
+          <p class="muted">Proposed by {{ a.proposed_by }}
+            {%- if is_open and (trip.is_organizer or a.created_by_user_id == g.user.user_id) %}, <a href="{{ url_for('activities.edit', trip_id=trip.trip_id, activity_id=a.activity_id) }}">{{ 'edit or schedule' if trip.is_organizer and a.activity_status != 'scheduled' else 'edit' }}</a>{% endif %}</p>
+        </div>
+        <div class="tally">
+          <span class="score num"><b>{{ a.score }}</b></span>
+          <span>{{ a.yes_votes }} yes, {{ a.no_votes }} no
+            <i>{% if a.yes_votes + a.no_votes %}<i style="width: {{ '%.1f' | format(100 * a.yes_votes / (a.yes_votes + a.no_votes)) }}%"></i>{% endif %}</i>
+            <small>{{ a.going }} going</small></span>
+        </div>
+        {% if is_open %}
+        <div class="answer">
+          <form method="post" action="{{ url_for('activities.respond', trip_id=trip.trip_id, activity_id=a.activity_id) }}">
             {{ csrf_field() }}
-            <select name="vote" aria-label="Vote">{{ options(votes, my.vote if my else 'abstain') }}</select>
-            <select name="participation" aria-label="Participation">{{ options(participation, my.participation if my else 'undecided') }}</select>
-            <button>{{ 'Update' if my else 'Vote' }}</button>
+            <label>Your vote <select name="vote">{{ options(votes, my.vote if my else 'abstain') }}</select></label>
+            <label>Will you go? <select name="participation">{{ options(participation, my.participation if my else 'undecided') }}</select></label>
+            <button{% if my %} class="secondary"{% endif %}>{{ 'Update' if my else 'Vote' }}</button>
           </form>
-          {% if my %}{{ post_button(url_for('activities.withdraw', trip_id=trip.trip_id, activity_id=a.activity_id), 'Withdraw', css='secondary') }}{% endif %}
-        </td>
-        <td>
-          {% if trip.is_organizer or a.created_by_user_id == g.user.user_id %}
-            <a href="{{ url_for('activities.edit', trip_id=trip.trip_id, activity_id=a.activity_id) }}">Edit</a>
-          {% endif %}
-        </td>
-      </tr>
+          {% if my %}{{ post_button(url_for('activities.withdraw', trip_id=trip.trip_id, activity_id=a.activity_id), 'Withdraw', css='link under') }}{% endif %}
+        </div>
+        {% endif %}
+      </li>
     {% else %}
-      <tr><td colspan="10" class="muted">No open proposals yet.</td></tr>
+      <li class="muted">No open proposals yet. Propose the first one below.</li>
     {% endfor %}
-  </table>
+  </ol>
 
   {% if closed %}
     <h2>Rejected or cancelled</h2>
-    <ul>{% for a in closed %}<li>{{ a.title }} ({{ a.activity_status }}, by {{ a.proposed_by }})</li>{% endfor %}</ul>
+    <ul class="plain">{% for a in closed %}<li>{{ a.title }} <span class="muted">{{ a.activity_status }}, proposed by {{ a.proposed_by }}</span></li>{% endfor %}</ul>
   {% endif %}
 
-  <form method="post" action="{{ url_for('activities.propose', trip_id=trip.trip_id) }}" class="card">
-    <b>Propose an activity</b>
+  {% if is_open %}
+  <form method="post" action="{{ url_for('activities.propose', trip_id=trip.trip_id) }}" class="card" id="propose">
+    <h2>Propose an activity</h2>
     {{ csrf_field() }}
     {% include "activities/_fields.html" %}
     <button>Propose</button>
   </form>
+  {% endif %}
 {% endblock %}
