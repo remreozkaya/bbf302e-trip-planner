@@ -1,13 +1,18 @@
 -- Q-03 | Yusuf Kerem Bayraktar | FR-10
 -- Trip dashboard in one statement: membership, upcoming scheduled activities,
--- reservation states, spending per category and payment progress.
+-- reservation states, spending per category, payment progress and member balances.
 -- Every panel is aggregated to one row per trip before the joins, so no panel
 -- multiplies another's totals. Settlements are payments, never spending.
---   psql -d trip_planner -v trip_id=1 -f db/queries/q03_trip_dashboard.sql
+-- user_id is the member whose own balance is shown (the logged-in user in the app).
+--   psql -d trip_planner -v trip_id=1 -v user_id=1 -f db/queries/q03_trip_dashboard.sql
 
 \if :{?trip_id}
 \else
     \set trip_id 1
+\endif
+\if :{?user_id}
+\else
+    \set user_id 1
 \endif
 
 \x on
@@ -62,6 +67,37 @@ payments AS (
     JOIN settlement_confirmations AS c USING (settlement_id)
     WHERE s.trip_id = :trip_id
     GROUP BY s.trip_id
+),
+-- Balance per member as in Q-04; settled members are left out.
+movements AS (
+    SELECT payer_user_id AS user_id, amount AS delta
+    FROM expenses
+    WHERE trip_id = :trip_id
+    UNION ALL
+    SELECT s.user_id, -s.share_amount
+    FROM expense_shares AS s
+    JOIN expenses AS e USING (expense_id)
+    WHERE e.trip_id = :trip_id
+    UNION ALL
+    SELECT person.user_id, person.delta
+    FROM settlements AS s
+    JOIN settlement_confirmations AS c USING (settlement_id)
+    CROSS JOIN LATERAL (VALUES (s.sender_user_id, s.amount),
+                               (s.recipient_user_id, -s.amount)) AS person (user_id, delta)
+    WHERE s.trip_id = :trip_id AND c.confirmation_status = 'confirmed'
+),
+member_balances AS (
+    SELECT user_id, sum(delta) AS balance
+    FROM movements
+    GROUP BY user_id
+    HAVING sum(delta) <> 0
+),
+balances AS (
+    SELECT string_agg(u.display_name || ' ' || b.balance, ', '
+                      ORDER BY b.balance DESC, u.display_name) AS open_balances,
+           sum(b.balance) FILTER (WHERE b.user_id = :user_id) AS my_balance
+    FROM member_balances AS b
+    JOIN users AS u USING (user_id)
 )
 SELECT t.name AS trip,
        t.destination,
@@ -81,11 +117,14 @@ SELECT t.name AS trip,
        sp.by_category AS spending_by_category,
        coalesce(p.confirmed_total, 0) AS payments_confirmed,
        coalesce(p.pending_total, 0) AS payments_pending,
-       coalesce(p.rejected_count, 0) AS payments_rejected
+       coalesce(p.rejected_count, 0) AS payments_rejected,
+       coalesce(b.my_balance, 0) AS my_balance,
+       b.open_balances
 FROM trips AS t
 LEFT JOIN members AS m USING (trip_id)
 LEFT JOIN upcoming AS u USING (trip_id)
 LEFT JOIN reservation_states AS r USING (trip_id)
 LEFT JOIN spending AS sp USING (trip_id)
 LEFT JOIN payments AS p USING (trip_id)
+CROSS JOIN balances AS b  -- always exactly one row (an aggregate without GROUP BY)
 WHERE t.trip_id = :trip_id;
