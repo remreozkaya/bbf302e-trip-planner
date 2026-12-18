@@ -1,48 +1,60 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, post_button, dt %}
+{% from "_macros.html" import csrf_field, day, initials, money, post_button %}
 {% block title %}Members · {{ trip.name }}{% endblock %}
+{% block query_id %}Q-01, {% endblock %}
 {% block content %}
-  <h2>Members</h2>
-  <table>
-    <tr><th>Member</th><th>Status</th><th>Role</th><th>Joined</th><th>Departed</th><th>Invitation</th><th></th></tr>
-    {% for m in members %}
-      <tr>
-        <td>{{ m.display_name }}</td>
-        <td>{{ m.membership_status }}</td>
-        <td>{{ 'Organizer' if m.is_organizer else 'Member' }}</td>
-        <td>{{ dt(m.joined_at) }}</td>
-        <td>{{ dt(m.departed_at) }}</td>
-        <td>{% if m.membership_status == 'invited' %}by {{ m.invited_by }}, expires {{ dt(m.invitation_expires_at) }}{% endif %}</td>
-        <td>{% if trip.is_organizer and m.membership_status == 'invited' %}
-              {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='danger') }}
-            {% elif trip.is_organizer and m.membership_status == 'active' and not m.is_organizer %}
+  {% set is_open = trip.trip_status == 'active' %}
+  <div class="page-head"><h2>Members</h2></div>
+  <div class="columns">
+    <div class="column">
+      {% for status, title in [('active', 'On this trip'), ('invited', 'Invited'), ('departed', 'Left the trip')] %}
+        {% for m in members if m.membership_status == status %}
+          {% if loop.first %}<section class="panel"><h2>{{ title }}</h2><ul class="crew">{% endif %}
+          <li>
+            <span class="face" aria-hidden="true">{{ initials(m.display_name) }}</span>
+            <span><b>{{ m.display_name }}</b>{{ ' (you)' if m.user_id == g.user.user_id }}{% if m.is_organizer %} <span class="badge confirmed">Organizer</span>{% endif %}
+              <small>{% if status == 'active' %}Joined {{ day(m.joined_at) }}
+                {%- elif status == 'invited' %}Invited by {{ m.invited_by }}, valid until {{ day(m.invitation_expires_at) }}
+                {%- elif m.departed_at %}Left {{ day(m.departed_at) }}{% endif %}</small></span>
+            {% if is_open and trip.is_organizer and status == 'invited' %}
+              {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='secondary') }}
+            {% elif is_open and trip.is_organizer and status == 'active' and not m.is_organizer %}
               {{ post_button(url_for('members.remove', trip_id=trip.trip_id, user_id=m.user_id), 'Remove',
-                             confirm='Remove this member from the trip?', css='danger') }}
-            {% endif %}</td>
-      </tr>
-    {% endfor %}
-  </table>
+                             confirm='Remove this member from the trip?', css='secondary') }}
+            {% endif %}
+          </li>
+          {% if loop.last %}</ul></section>{% endif %}
+        {% endfor %}
+      {% endfor %}
+    </div>
 
-  {% if trip.is_organizer %}
-    <form method="post" action="{{ url_for('members.invite', trip_id=trip.trip_id) }}" class="card">
-      {{ csrf_field() }}
-      <label for="email">Invite a registered user by e-mail</label>
-      <input id="email" name="email" type="email" maxlength="254" required>
-      <button>Create invitation</button>
-    </form>
-  {% endif %}
-
-  <h2>Leaving this trip (Q-01)</h2>
-  {% if blockers %}
-    {% set b = blockers[0] %}
-    <p>You cannot leave yet:</p>
-    <ul>
-      {% if b.is_organizer %}<li>you are the organizer (transfer the role first)</li>{% endif %}
-      {% if b.balance != 0 %}<li>your balance is {{ b.balance }} {{ trip.currency }} (settle up first)</li>{% endif %}
-      {% if b.has_pending %}<li>a payment involving you is waiting for confirmation</li>{% endif %}
-    </ul>
-  {% else %}
-    <p>Your balance is zero and nothing is pending, so you can leave.</p>
-    {{ post_button(url_for('members.leave', trip_id=trip.trip_id), 'Leave trip', confirm='Leave this trip?', css='danger') }}
-  {% endif %}
+    <div class="column aside">
+      {% if is_open and trip.is_organizer %}
+        <form method="post" action="{{ url_for('members.invite', trip_id=trip.trip_id) }}" class="panel">
+          <h2>Invite someone</h2>
+          {{ csrf_field() }}
+          <label for="email">E-mail of a registered user</label>
+          <input id="email" name="email" type="email" maxlength="254" required>
+          <button>Create invitation</button>
+        </form>
+      {% endif %}
+      <section class="panel">
+        <h2>Leaving this trip</h2>
+        {% if not is_open %}
+          <p class="note">This trip is archived, so nobody can join or leave. The organizer can reopen it in the trip settings.</p>
+        {% elif blockers %}
+          {% set b = blockers[0] %}
+          <p>You cannot leave yet:</p>
+          <ul>
+            {% if b.is_organizer %}<li>You are the organizer. Give the role to somebody else first.</li>{% endif %}
+            {% if b.balance != 0 %}<li>Your balance is {{ money(b.balance, trip.currency) }}. Settle up first.</li>{% endif %}
+            {% if b.has_pending %}<li>A payment with you in it is not confirmed yet.</li>{% endif %}
+          </ul>
+        {% else %}
+          <p>Your balance is zero and nothing is pending, so you can leave.</p>
+          {{ post_button(url_for('members.leave', trip_id=trip.trip_id), 'Leave trip', confirm='Leave this trip?', css='danger') }}
+        {% endif %}
+      </section>
+    </div>
+  </div>
 {% endblock %}

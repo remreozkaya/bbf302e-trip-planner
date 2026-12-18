@@ -1,47 +1,45 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, options, dt %}
+{% from "_macros.html" import csrf_field, options, day %}
 {% block title %}Accounts{% endblock %}
 {% block content %}
-  <h2>Accounts</h2>
-  <form method="get" class="card">
-    <div class="row">
-      <div><label for="q">Name or e-mail</label>
-        <input id="q" name="q" maxlength="100" value="{{ q }}"></div>
-      <div><label for="status">Status</label>
-        <select id="status" name="status"><option value="">all</option>{{ options(statuses, status) }}</select></div>
-    </div>
+  <div class="page-head"><div><h2>Accounts</h2>
+    <p class="muted">{{ total }} {{ 'account' if total == 1 else 'accounts' }}. Suspending logs the person out everywhere; their trips and debts stay.</p></div></div>
+  <section class="panel">
+  <form method="get" class="filter">
+    <div><label for="q">Name or e-mail</label>
+      <input id="q" name="q" maxlength="100" value="{{ q }}"></div>
+    <div><label for="status">Status</label>
+      <select id="status" name="status"><option value="">all</option>{{ options(statuses, status) }}</select></div>
     <button>Search</button>
   </form>
-
-  <p class="muted">{{ total }} account(s). Suspending logs the person out everywhere; their trips and debts stay.</p>
   <table>
-    <tr><th>Name</th><th>E-mail</th><th>Role</th><th>Status</th><th>Created</th><th></th></tr>
+    <tr><th>Person</th><th>Status</th><th>Created</th><th></th></tr>
     {% for a in accounts %}
       <tr>
-        <td>{{ a.display_name }}</td>
-        <td>{{ a.email or '–' }}</td>
-        <td>{{ a.system_role }}</td>
-        <td><span class="badge">{{ a.account_status }}</span></td>
-        <td>{{ dt(a.created_at) }}</td>
-        <td>
+        <td><b>{{ a.display_name }}</b>{% if a.system_role == 'admin' %} <span class="badge">admin</span>{% endif %}
+          <small>{{ a.email or 'No e-mail' }}</small></td>
+        <td><span class="badge{{ {'active': ' confirmed', 'suspended': ' rejected'}.get(a.account_status, '') }}">{{ a.account_status }}</span></td>
+        <td>{{ day(a.created_at) }}</td>
+        <td class="num">
           {% if a.account_status != 'closed' and a.user_id != g.user.user_id %}
             {% set suspend = a.account_status == 'active' %}
             <form method="post" action="{{ url_for('admin.set_status', user_id=a.user_id) }}" class="inline">
               {{ csrf_field() }}
               <button name="account_status" value="{{ 'suspended' if suspend else 'active' }}"
-                      class="{{ 'danger' if suspend else 'secondary' }}">{{ 'Suspend' if suspend else 'Reactivate' }}</button>
+                      class="secondary">{{ 'Suspend' if suspend else 'Reactivate' }}</button>
             </form>
           {% endif %}
         </td>
       </tr>
     {% else %}
-      <tr><td colspan="6" class="muted">No account matches.</td></tr>
+      <tr><td colspan="4" class="muted">No account matches.</td></tr>
     {% endfor %}
   </table>
 
-  <p>
+  <p class="pager">
     {% if page > 1 %}<a href="{{ url_for('admin.list_accounts', q=q, status=status, page=page - 1) }}">Previous</a>{% endif %}
     Page {{ page }} of {{ pages }}
     {% if page < pages %}<a href="{{ url_for('admin.list_accounts', q=q, status=status, page=page + 1) }}">Next</a>{% endif %}
   </p>
+  </section>
 {% endblock %}
