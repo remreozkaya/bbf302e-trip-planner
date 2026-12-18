@@ -1,45 +1,51 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, money, post_button %}
+{% from "_macros.html" import csrf_field, money, post_button, zero_line %}
 {% block title %}Balances · {{ trip.name }}{% endblock %}
+{% block query_id %}Q-04, {% endblock %}
 {% block content %}
-  <h2>Balances (Q-04)</h2>
-  <p class="muted">Positive: the group owes this person. Negative: this person owes the group.
-     Only confirmed payments count; pending ones are shown separately.</p>
-  <table>
-    <tr><th>Member</th><th>Membership</th><th class="num">Balance</th><th class="num">Pending sent</th><th class="num">Pending received</th></tr>
-    {% for r in rows %}
-      <tr>
-        <td>{{ r.display_name }}{% if r.user_id == g.user.user_id %} (you){% endif %}</td>
-        <td>{{ r.membership_status }}</td>
-        <td class="num {{ 'pos' if r.balance > 0 else ('neg' if r.balance < 0) }}">{{ money(r.balance, trip.currency) }}</td>
-        <td class="num">{{ money(r.pending_out, trip.currency) }}</td>
-        <td class="num">{{ money(r.pending_in, trip.currency) }}</td>
-      </tr>
-    {% endfor %}
-    <tr class="total"><td colspan="2">Sum (always zero)</td>
-      <td class="num">{{ money(rows | sum(attribute='balance'), trip.currency) }}</td><td></td><td></td></tr>
-  </table>
+  <div class="page-head"><h2>Who owes, who is owed</h2></div>
+  <section class="panel">
+  {% set entries = [] %}
+  {% for r in rows %}
+    {% set notes = [] %}
+    {% if r.membership_status != 'active' %}{{- notes.append('left the trip') or '' -}}{% endif %}
+    {% if r.pending_out %}{{- notes.append('sent ' ~ money(r.pending_out, trip.currency) ~ ', not confirmed yet') or '' -}}{% endif %}
+    {% if r.pending_in %}{{- notes.append(money(r.pending_in, trip.currency) ~ ' to confirm') or '' -}}{% endif %}
+    {{- entries.append({'name': r.display_name, 'amount': r.balance,
+                        'is_me': r.user_id == g.user.user_id, 'note': notes | join('; ')}) or '' -}}
+  {% endfor %}
+  {{ zero_line(entries, trip.currency) }}
+  <p class="zero-sum"><span>Sum (always zero)</span><span class="num">{{ money(rows | sum(attribute='balance'), trip.currency) }}</span></p>
+  <p class="muted">Payments count after the receiver confirms them.
+    {{ money(rows | sum(attribute='pending_out'), trip.currency) }} is still waiting for an answer.</p>
+  </section>
 
+  <section class="panel">
   <h2>Payments</h2>
   {% set active_ids = members | map(attribute='user_id') | list %}
-  <table>
-    <tr><th>Date</th><th>From</th><th>To</th><th class="num">Amount</th><th>Status</th><th>Note</th><th></th></tr>
+  <ul class="payments">
     {% for s in settlements %}
-      <tr>
-        <td>{{ s.paid_on }}</td><td>{{ s.sender }}</td><td>{{ s.recipient }}</td>
-        <td class="num">{{ money(s.amount, trip.currency) }}</td>
-        <td><span class="badge">{{ s.confirmation_status }}</span></td>
-        <td>{{ s.note or '' }}{% if s.response_note %}<br><span class="muted">{{ s.response_note }}</span>{% endif %}</td>
-        <td>
-          {# Payments of somebody who left the trip are fixed. #}
-          {% if s.sender_user_id in active_ids and s.recipient_user_id in active_ids %}
-            {% if s.recipient_user_id == g.user.user_id %}
+      <li id="payment-{{ s.settlement_id }}">
+        <span class="when">{{ s.paid_on.day }} {{ s.paid_on.strftime('%b %Y') }}</span>
+        <span class="who">{{ s.sender }} paid {{ s.recipient }}
+          {% if s.note %}<span class="muted">{{ s.note }}</span>{% endif %}
+          {% if s.response_note %}<span class="muted">Answer: {{ s.response_note }}</span>{% endif %}</span>
+        <span class="num">{{ money(s.amount, trip.currency) }}</span>
+        <span class="state"><span class="badge {{ s.confirmation_status }}">{{ s.confirmation_status }}</span></span>
+        {# Payments of an archived trip, or of somebody who left the trip, are fixed. #}
+        {% set is_open = trip.trip_status == 'active' and s.sender_user_id in active_ids and s.recipient_user_id in active_ids %}
+        {% set may_answer = is_open and s.recipient_user_id == g.user.user_id %}
+        {% set may_edit = is_open and (trip.is_organizer or s.recorded_by_user_id == g.user.user_id) %}
+        {% if may_answer or may_edit %}
+          <div class="tools">
+            {% if may_answer %}
               {% set answered = s.confirmation_status != 'pending' %}
-              <form method="post" action="{{ url_for('settlements.respond', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}" class="inline">
+              {% if answered %}<details><summary>Change answer</summary>{% endif %}
+              <form method="post" action="{{ url_for('settlements.respond', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}">
                 {{ csrf_field() }}
                 <input type="hidden" name="version" value="{{ s.version }}">
                 <input name="response_note" placeholder="Note (optional)" aria-label="Note" maxlength="200"
-                       value="{{ s.response_note or '' }}" style="max-width:150px">
+                       value="{{ s.response_note or '' }}">
                 {% if s.confirmation_status != 'confirmed' %}
                   <button name="decision" value="confirmed">{{ 'Change to confirmed' if answered else 'Confirm' }}</button>
                 {% endif %}
@@ -47,24 +53,30 @@
                   <button name="decision" value="rejected" class="danger">{{ 'Change to rejected' if answered else 'Reject' }}</button>
                 {% endif %}
               </form>
+              {% if answered %}</details>{% endif %}
             {% endif %}
-            {% if trip.is_organizer or s.recorded_by_user_id == g.user.user_id %}
+            {% if may_edit %}
               <a href="{{ url_for('settlements.edit', trip_id=trip.trip_id, settlement_id=s.settlement_id) }}">Edit</a>
               {{ post_button(url_for('settlements.delete', trip_id=trip.trip_id, settlement_id=s.settlement_id),
-                             'Delete', confirm='Delete this payment? The balances change back.', css='danger') }}
+                             'Delete', confirm='Delete this payment? The balances change back.', css='link') }}
             {% endif %}
-          {% endif %}
-        </td>
-      </tr>
+          </div>
+        {% endif %}
+      </li>
     {% else %}
-      <tr><td colspan="7" class="muted">No payments yet.</td></tr>
+      <li>No payments yet.</li>
     {% endfor %}
-  </table>
+  </ul>
+  </section>
 
-  <form method="post" action="{{ url_for('settlements.record', trip_id=trip.trip_id) }}" class="card">
-    <b>Record a payment</b>
+  {% if trip.trip_status != 'active' %}
+    <p class="note">This trip is archived, so payments cannot be recorded or changed. The organizer can reopen it in the trip settings.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('settlements.record', trip_id=trip.trip_id) }}" class="card" id="record">
+    <h2>Record a payment</h2>
     {{ csrf_field() }}
     {% include "settlements/_fields.html" %}
     <button>Record payment</button>
   </form>
+  {% endif %}
 {% endblock %}

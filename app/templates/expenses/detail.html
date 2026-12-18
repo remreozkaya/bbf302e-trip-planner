@@ -1,23 +1,34 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money, post_button, dt %}
+{% from "_macros.html" import day, money, pin, post_button, when %}
 {% block title %}{{ expense.description }}{% endblock %}
 {% block content %}
-  <h2>{{ expense.description }} · {{ money(expense.amount, trip.currency) }}</h2>
-  <p class="muted">{{ expense.category }} · {{ expense.expense_date }} · paid by <b>{{ expense.payer }}</b> ·
-     {{ expense.split_method }} split · added by {{ expense.created_by }} on {{ dt(expense.created_at) }}
-     {% if expense.updated_at != expense.created_at %}· last changed {{ dt(expense.updated_at) }}{% endif %}</p>
-  <table>
-    <tr><th>Participant</th><th>Membership</th><th class="num">Share</th></tr>
-    {% for s in shares %}
-      <tr><td>{{ s.display_name }}</td><td>{{ s.membership_status }}</td><td class="num">{{ money(s.share_amount, trip.currency) }}</td></tr>
-    {% endfor %}
-    <tr class="total"><td colspan="2">Sum of shares</td>
-      <td class="num">{{ money(shares | sum(attribute='share_amount'), trip.currency) }}</td></tr>
-  </table>
-  {% if can_change %}
-    <a href="{{ url_for('expenses.edit', trip_id=trip.trip_id, expense_id=expense.expense_id) }}">Edit</a>
-    {{ post_button(url_for('expenses.delete', trip_id=trip.trip_id, expense_id=expense.expense_id),
-                   'Delete expense', confirm='Delete this expense and its shares?', css='danger') }}
-  {% endif %}
-  <p><a href="{{ url_for('expenses.list_expenses', trip_id=trip.trip_id) }}">Back to expenses</a></p>
+  <p class="back"><a href="{{ url_for('expenses.list_expenses', trip_id=trip.trip_id) }}">Expenses</a></p>
+  <div class="page-head">
+    <div class="with-pin">{{ pin(expense.category) }}
+      <div><h2>{{ expense.description }}</h2>
+        <p>{{ expense.payer }} paid on {{ day(expense.expense_date) }}</p></div></div>
+    {% if can_change and trip.trip_status == 'active' %}
+      <div class="actions">
+        <a class="button" href="{{ url_for('expenses.edit', trip_id=trip.trip_id, expense_id=expense.expense_id) }}">Edit</a>
+        {{ post_button(url_for('expenses.delete', trip_id=trip.trip_id, expense_id=expense.expense_id),
+                       'Delete expense', confirm='Delete this expense and its shares?', css='danger') }}
+      </div>
+    {% endif %}
+  </div>
+  <section class="panel narrow">
+    <p class="figure num">{{ money(expense.amount, trip.currency) }}</p>
+    <p class="muted">{{ expense.category | capitalize }}, {{ expense.split_method }} split</p>
+    <table class="shares">
+      <tr><th>Shared by</th><th></th><th class="num">Share</th></tr>
+      {% for s in shares %}
+        <tr><td>{{ s.display_name }}{{ ' (left)' if s.membership_status != 'active' }}</td>
+          <td class="bar"><i class="{{ expense.category }}" style="--part: {{ '%.4f' | format((s.share_amount / expense.amount) | float) }}"></i></td>
+          <td class="num">{{ money(s.share_amount, trip.currency) }}</td></tr>
+      {% endfor %}
+      <tr class="total"><td colspan="2">Sum of shares</td>
+        <td class="num">{{ money(shares | sum(attribute='share_amount'), trip.currency) }}</td></tr>
+    </table>
+    <p class="muted">Added by {{ expense.created_by }} on {{ when(expense.created_at) }}
+      {%- if expense.updated_at != expense.created_at %}, last changed on {{ when(expense.updated_at) }}{% endif %}</p>
+  </section>
 {% endblock %}

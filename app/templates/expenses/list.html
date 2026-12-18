@@ -1,27 +1,32 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money %}
+{% from "_macros.html" import day, money, pin %}
 {% block title %}Expenses · {{ trip.name }}{% endblock %}
 {% block content %}
-  <h2>Expenses</h2>
-  <p><a href="{{ url_for('expenses.create', trip_id=trip.trip_id) }}">+ Add an expense</a></p>
-  <table>
-    <tr><th>Date</th><th>Description</th><th>Category</th><th>Paid by</th><th>Split</th>
-        <th class="num">People</th><th class="num">Amount</th><th class="num">Your share</th></tr>
-    {% for e in expenses %}
-      <tr>
-        <td>{{ e.expense_date }}</td>
-        <td><a href="{{ url_for('expenses.detail', trip_id=trip.trip_id, expense_id=e.expense_id) }}">{{ e.description }}</a></td>
-        <td>{{ e.category }}</td><td>{{ e.payer }}</td><td>{{ e.split_method }}</td>
-        <td class="num">{{ e.participants }}</td>
-        <td class="num">{{ money(e.amount, trip.currency) }}</td>
-        <td class="num">{{ money(e.my_share, trip.currency) if e.my_share is not none else '–' }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="8" class="muted">No expenses yet.</td></tr>
-    {% endfor %}
-    {% if expenses %}
-      <tr class="total"><td colspan="6">Total ({{ expenses | length }} expenses)</td>
-        <td class="num">{{ money(total, trip.currency) }}</td><td></td></tr>
-    {% endif %}
-  </table>
+  <div class="page-head">
+    <div><h2>Expenses</h2>
+      {% if expenses %}<p>{{ expenses | length }} {{ 'expense' if expenses | length == 1 else 'expenses' }}, <b class="num">{{ money(total, trip.currency) }}</b> in total</p>{% endif %}</div>
+    {% if trip.trip_status == 'active' %}<a class="button" href="{{ url_for('expenses.create', trip_id=trip.trip_id) }}">Add expense</a>{% endif %}
+  </div>
+  {% if expenses %}
+    <section class="panel">
+      <table class="ledger">
+        <tr><th>Expense</th><th class="num">Your share</th><th class="num">Amount</th></tr>
+        {% for date, rows in expenses | groupby('expense_date') | reverse %}
+          <tr class="day"><th colspan="3" scope="rowgroup">{{ date.strftime('%A') }}, {{ day(date) }}</th></tr>
+          {% for e in rows %}
+            <tr>
+              <td><div class="with-pin">{{ pin(e.category) }}
+                <span><a href="{{ url_for('expenses.detail', trip_id=trip.trip_id, expense_id=e.expense_id) }}">{{ e.description }}</a>
+                  <small>{{ e.payer }} paid, {{ e.split_method }} split{{ ' between ' ~ e.participants if e.participants > 1 }}</small></span></div></td>
+              <td class="num">{{ '{:,.2f}'.format(e.my_share) if e.my_share is not none else '–' }}</td>
+              <td class="num"><b>{{ '{:,.2f}'.format(e.amount) }}</b>
+                {% if e.my_share is not none %}<small class="phone">you: {{ '{:,.2f}'.format(e.my_share) }}</small>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        {% endfor %}
+      </table>
+    </section>
+  {% else %}
+    <p class="muted">No expenses yet. Add the first one and choose who shares it.</p>
+  {% endif %}
 {% endblock %}
