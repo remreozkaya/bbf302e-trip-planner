@@ -20,7 +20,8 @@
 WITH members AS (
     SELECT trip_id,
            count(*) FILTER (WHERE membership_status = 'active') AS active_members,
-           count(*) FILTER (WHERE membership_status = 'invited') AS open_invitations
+           count(*) FILTER (WHERE membership_status = 'invited'
+                             AND invitation_expires_at > now()) AS open_invitations
     FROM trip_members
     WHERE trip_id = :trip_id
     GROUP BY trip_id

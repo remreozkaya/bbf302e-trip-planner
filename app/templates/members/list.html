@@ -14,10 +14,20 @@
             <span class="face" aria-hidden="true">{{ initials(m.display_name) }}</span>
             <span><b>{{ m.display_name }}</b>{{ ' (you)' if m.user_id == g.user.user_id }}{% if m.is_organizer %} <span class="badge confirmed">Organizer</span>{% endif %}
               <small>{% if status == 'active' %}Joined {{ day(m.joined_at) }}
+                {%- elif m.is_expired %}<span class="badge">Expired</span> {{ day(m.invitation_expires_at) }}
                 {%- elif status == 'invited' %}Invited by {{ m.invited_by }}, valid until {{ day(m.invitation_expires_at) }}
                 {%- elif m.departed_at %}Left {{ day(m.departed_at) }}{% endif %}</small></span>
             {% if is_open and trip.is_organizer and status == 'invited' %}
-              {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='secondary') }}
+              <div>
+                {% if m.is_expired %}
+                  <form method="post" action="{{ url_for('members.invite', trip_id=trip.trip_id) }}">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="email" value="{{ m.email }}">
+                    <button>Renew</button>
+                  </form>
+                {% endif %}
+                {{ post_button(url_for('members.revoke', trip_id=trip.trip_id, user_id=m.user_id), 'Revoke', css='secondary') }}
+              </div>
             {% elif is_open and trip.is_organizer and status == 'active' and not m.is_organizer %}
               {{ post_button(url_for('members.remove', trip_id=trip.trip_id, user_id=m.user_id), 'Remove',
                              confirm='Remove this member from the trip?', css='secondary') }}
