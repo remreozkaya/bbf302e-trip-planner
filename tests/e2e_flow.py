@@ -147,7 +147,7 @@ check("Expired" in members_page and ">Renew</button>" in members_page, "organize
 check("has expired" in cem.get(link).get_data(as_text=True), "old invitation page shows expiry")
 cem.post(link, {"action": "accept"})
 check(cem.get(f"/trips/{trip_id}").status_code == 403, "expired invitation cannot be accepted")
-invite = {"email": "cem.yildiz@example.com"}
+invite: dict[str, object] = {"email": "cem.yildiz@example.com"}
 check(cem.post(f"{members_url}/invite", invite).status_code == 403, "invitee cannot renew their own invitation")
 old_link = link
 r = ayla.post(f"{members_url}/invite", invite, follow=True)

@@ -13,6 +13,7 @@ from typing import LiteralString
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import psycopg  # noqa: E402
+from psycopg.rows import dict_row  # noqa: E402
 
 from app import create_app  # noqa: E402
 from app.routes.activities import RANKED_ACTIVITIES_SQL  # noqa: E402
@@ -102,7 +103,7 @@ check("2027-05-02 01:15" in main, "an activity that ends on another day shows th
 
 
 def ranking() -> dict[int, tuple[int, int, int, int, int]]:
-    with db.cursor(row_factory=psycopg.rows.dict_row) as cur:
+    with db.cursor(row_factory=dict_row) as cur:
         cur.execute(RANKED_ACTIVITIES_SQL, (trip_id,))
         return {r["activity_id"]: (r["yes_votes"], r["no_votes"], r["score"], r["going"], r["rank"])
                 for r in cur.fetchall()}
