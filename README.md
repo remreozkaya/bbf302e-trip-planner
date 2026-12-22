@@ -13,7 +13,7 @@ psycopg (no ORM, no SQLite).
 | `app/db.py` | One psycopg connection per request; `query`/`one`/`execute`/`transaction` helpers for raw, parameterized SQL |
 | `app/security.py` | Session login, CSRF check, `login_required`, trip membership and organizer checks |
 | `app/validation.py` | Form parsing and validation (amounts with at most two decimals, dates, choices) |
-| `app/routes/` | One blueprint per member: `auth`, `admin`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
+| `app/routes/` | Eight blueprints, each owned by one member: `auth`, `admin`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
 | `app/templates/`, `app/static/` | Jinja templates (one folder per blueprint) and the stylesheet |
 | `db/schema.sql` | Creates the whole schema: loads `db/tables/*.sql` in dependency order, then `db/triggers.sql` |
 | `db/tables/` | One file per table (`CREATE TABLE`, table constraints and indexes), owned by its member |
@@ -79,10 +79,15 @@ Requirements: Docker Desktop and Python 3.11+.
    "SQL executed by this page" panel, and the Flask terminal logs each statement.
 
 Both seeds can be re-run at any time; they empty the tables first and always load the same rows.
-To rebuild the schema from scratch:
+
+To rebuild the database from scratch, remove the volume, then create the schema and load the data
+again. **This deletes everything in the local database**, including accounts and trips you added:
 
 ```bash
-docker compose down -v && docker compose up -d --wait
+docker compose down -v
+docker compose up -d --wait
+docker compose exec -T db psql -U postgres -d trip_planner -v ON_ERROR_STOP=1 -f /db/schema.sql
+python db/seed.py
 ```
 
 ## Demos
@@ -111,11 +116,15 @@ docker compose exec -T db psql -U postgres -d trip_planner -v trip_id=1 -f /db/q
 |---|---|---|---|
 | Q-01 `q01_departure_blockers.sql` (`-v user_id=`) | Ramazan | Trips that block a member from leaving | `/trips/<id>/members` |
 | Q-02 `q02_activity_ranking.sql` | Muhammed | Activity proposals ranked by vote score | `/trips/<id>/activities` |
-| Q-03 `q03_trip_dashboard.sql` | Yusuf | Trip dashboard in one statement | `/trips/<id>` |
+| Q-03 `q03_trip_dashboard.sql` | Yusuf | Main trip dashboard statistics in one statement | `/trips/<id>` |
 | Q-04 `q04_member_balances.sql` | Kıvanç | Member balances and pending payments | `/trips/<id>/balances` |
 | Q-05 `q05_above_average_shares.sql` (`-v min_expenses=`) | Efe | Shares of above-average expenses | `/trips/<id>/reports/above-average` |
 | Q-06 `q06_payers_vs_consumption.sql` | Kıvanç | Who pays most compared with own consumption | `/trips/<id>/reports/payers` |
 | Q-07 `q07_reservation_overlaps.sql` | Yusuf | Overlapping confirmed reservations | `/trips/<id>/reservations` |
+
+The Flask version of Q-03 returns the balances as arrays (`array_agg`) so that the page can show each
+member; the file joins them into one text (`string_agg`) for psql. The dashboard page also runs
+separate queries for the calendar, planned items, members, payments to confirm and open votes.
 
 `db/checks/constraint_verification.sql` tries to break every important constraint inside a
 transaction that is rolled back, and prints whether each attempt was rejected.
