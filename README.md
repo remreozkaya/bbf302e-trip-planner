@@ -25,7 +25,16 @@ psycopg (no ORM, no SQLite).
 | `db/checks/` | Constraint verification script |
 | `tests/` | Test scripts: every page, every member's flows and denied cases, races between requests. CI runs every file in this folder |
 | `.github/workflows/ci.yml` | CI: builds the database and checks the app on every pull request |
-| `docs/` | Milestone reports and the ER diagram |
+| [docs/](docs/) | Project proposal, milestone reports, ER diagrams and final presentation |
+
+## Project documentation
+
+| Milestone | Documents |
+|---|---|
+| [1. Project proposal](docs/milestone-1/) | [Proposal](docs/milestone-1/Milestone1.pdf) |
+| [2. Database design](docs/milestone-2/) | [Report](docs/milestone-2/Milestone2.pdf) and [ER diagram](docs/milestone-2/ER_Diagram.png) |
+| [3. SQL and web application](docs/milestone-3/) | [Report](docs/milestone-3/Milestone3.pdf) |
+| [4. Final project](docs/milestone-4/) | [Final report](docs/milestone-4/Milestone4.pdf), [presentation](docs/milestone-4/Milestone4%20Presentation.pdf) and [Chen ER diagram](docs/milestone-4/Chen_ER_Diagram.png) |
 
 ## Setup
 
