@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import psycopg  # noqa: E402
 
 from app import create_app  # noqa: E402
+from app.routes.activities import RANKED_ACTIVITIES_SQL  # noqa: E402
 
 PASSWORD = "TripPlanner!2026"  # demo password of the fictional seed accounts (db/seed.sql)
 app = create_app()
@@ -83,11 +84,12 @@ print("content")
 late = propose("Evening concert", "2027-05-02T20:00", "2027-05-02T22:30")
 early = propose("Morning walk", "2027-05-02T09:00", "2027-05-02T11:00")
 midnight = propose("Night ferry", "2027-05-01T00:30", "2027-05-02T01:15")  # 00:30 local is still April 30 in UTC
-propose("Only a proposal", "2027-05-03T10:00", "2027-05-03T11:00")
+proposal = propose("Only a proposal", "2027-05-03T10:00", "2027-05-03T11:00")
 for activity_id in (late, early, midnight):
     ayla.post(f"{activities}/{activity_id}/status", {"activity_status": "scheduled"})
 cem.post(f"{activities}/{early}/respond", {"vote": "yes", "participation": "going"})
 ayla.post(f"{activities}/{early}/respond", {"vote": "yes", "participation": "not_going"})
+cem.post(f"{activities}/{proposal}/respond", {"vote": "no", "participation": "going"})
 page = cem.get(itinerary)[1]
 main = page[:page.find('<details class="sql"')]  # without the SQL panel
 order = [main.find(text) for text in ("Saturday, 01 May 2027", "Night ferry", "Sunday, 02 May 2027", "Morning walk", "Evening concert")]
@@ -98,10 +100,26 @@ row = main[main.find("Morning walk"):main.find("Evening concert")]
 check("Cem" in row and "Ayla" not in row, "only people who are going are listed")
 check("2027-05-02 01:15" in main, "an activity that ends on another day shows the end date")
 
+
+def ranking() -> dict[int, tuple[int, int, int, int, int]]:
+    with db.cursor(row_factory=psycopg.rows.dict_row) as cur:
+        cur.execute(RANKED_ACTIVITIES_SQL, (trip_id,))
+        return {r["activity_id"]: (r["yes_votes"], r["no_votes"], r["score"], r["going"], r["rank"])
+                for r in cur.fetchall()}
+
+
+before = ranking()
+check(before[early] == (2, 0, 2, 1, 1), "scheduled activity counts both active voters")
+check(before[proposal] == (0, 1, -1, 1, 3), "a negative vote ranks below unanswered activities")
 cem_name = db.execute("SELECT display_name FROM users WHERE user_id = 3").fetchone()
 assert cem_name is not None
 cem.post(f"/trips/{trip_id}/leave", {})
 check(cem_name[0] not in ayla.get(itinerary)[1], "a former member is no longer listed as going")
+after = ranking()
+check(after.get(early) == (1, 0, 1, 0, 1), "departure removes only Cem's vote and attendance")
+check(after.get(proposal) == (0, 0, 0, 0, 2), "a proposal with only former voters remains at score zero")
+check(number("SELECT count(*) FROM activity_responses WHERE user_id = 3 AND activity_id IN (%s, %s)",
+             early, proposal) == 2, "departure keeps both historical responses")
 ayla.post(f"{activities}/{late}/status", {"activity_status": "cancelled"})
 page = ayla.get(itinerary)[1]
 check("Evening concert" not in page, "a cancelled activity disappears")

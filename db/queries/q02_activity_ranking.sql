@@ -24,7 +24,13 @@ SELECT DENSE_RANK() OVER (
        count(r.user_id) FILTER (WHERE r.participation = 'going') AS going
 FROM activities AS a
 JOIN users AS u ON u.user_id = a.created_by_user_id
-LEFT JOIN activity_responses AS r ON r.activity_id = a.activity_id
+LEFT JOIN activity_responses AS r
+  ON r.activity_id = a.activity_id
+ AND EXISTS (
+     SELECT 1 FROM trip_members AS m
+     WHERE m.trip_id = a.trip_id AND m.user_id = r.user_id
+       AND m.membership_status = 'active'
+ )
 WHERE a.trip_id = :trip_id AND a.activity_status IN ('proposed', 'scheduled')
 GROUP BY a.activity_id, u.display_name
 ORDER BY rank, going DESC, a.title;
