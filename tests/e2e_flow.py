@@ -132,6 +132,29 @@ check(cem.get(f"/trips/{trip_id}").status_code == 403, "invited (not active) use
 check("Smoke Test Trip" in cem.get("/").get_data(as_text=True), "invitee sees the invitation on the home page")
 check(ayla.get(link).status_code == 404, "invitation link does not work for another account")
 check(cem.get(link).status_code == 200, "invitee opens invitation page")
+
+# Expire the invitation without waiting 14 days. Only the organizer can renew it.
+members_url = f"/trips/{trip_id}/members"
+pending_text = "1 invitation has no answer yet"
+check(pending_text in ayla.get(f"/trips/{trip_id}").get_data(as_text=True), "dashboard counts a valid invitation")
+with psycopg.connect(app.config["DATABASE_URL"]) as conn:
+    conn.execute("""UPDATE trip_members SET invitation_expires_at = now() - interval '1 minute'
+                    WHERE trip_id = %s AND user_id = 3""", (trip_id,))
+check(pending_text not in ayla.get(f"/trips/{trip_id}").get_data(as_text=True), "dashboard excludes expired invitation")
+check("Smoke Test Trip" not in cem.get("/").get_data(as_text=True), "expired invitation is hidden from My trips")
+members_page = ayla.get(members_url).get_data(as_text=True)
+check("Expired" in members_page and ">Renew</button>" in members_page, "organizer sees expiry and renewal action")
+check("has expired" in cem.get(link).get_data(as_text=True), "old invitation page shows expiry")
+cem.post(link, {"action": "accept"})
+check(cem.get(f"/trips/{trip_id}").status_code == 403, "expired invitation cannot be accepted")
+invite = {"email": "cem.yildiz@example.com"}
+check(cem.post(f"{members_url}/invite", invite).status_code == 403, "invitee cannot renew their own invitation")
+old_link = link
+r = ayla.post(f"{members_url}/invite", invite, follow=True)
+link = must(r"(/invitations/[A-Za-z0-9_-]+)", "".join(flashes(r.get_data(as_text=True))))
+check(link != old_link and cem.get(old_link).status_code == 404, "renewal replaces the old link")
+check(cem.post(old_link, {"action": "decline"}).status_code == 404, "old link cannot decline the replacement")
+check(pending_text in ayla.get(f"/trips/{trip_id}").get_data(as_text=True), "renewal restores one open invitation")
 r = cem.post(link, {"action": "accept"})
 check(r.status_code == 302 and cem.get(f"/trips/{trip_id}").status_code == 200, "invitee accepts and becomes active")
 
@@ -244,6 +267,16 @@ check(any("only possible between active members" in f for f in flashes(r.get_dat
 # Re-invite former member and decline -> back to departed (history kept).
 r = ayla.post(f"/trips/{trip_id}/members/invite", {"email": "cem.yildiz@example.com"}, follow=True)
 check(any("Invitation created" in f for f in flashes(r.get_data(as_text=True))), "re-invite former member")
+with psycopg.connect(app.config["DATABASE_URL"]) as conn:
+    history = conn.execute("""UPDATE trip_members SET invitation_expires_at = now() - interval '1 minute'
+                              WHERE trip_id = %s AND user_id = 3 RETURNING joined_at, departed_at""", (trip_id,)).fetchone()
+r = ayla.post(f"{members_url}/invite", invite, follow=True)
+check(any("Invitation created" in f for f in flashes(r.get_data(as_text=True))), "renew a former member's invitation")
+with psycopg.connect(app.config["DATABASE_URL"]) as conn:
+    renewed = conn.execute("""SELECT joined_at, departed_at FROM trip_members
+                              WHERE trip_id = %s AND user_id = 3 AND membership_status = 'invited'
+                                AND invitation_expires_at > now()""", (trip_id,)).fetchone()
+check(history is not None and renewed == history, "renewal preserves former membership dates")
 r = cem.post(f"/trips/{trip_id}/invitation", {"action": "decline"}, follow=True)
 check(any("declined" in f for f in flashes(r.get_data(as_text=True))), "former member declines re-invitation")
 

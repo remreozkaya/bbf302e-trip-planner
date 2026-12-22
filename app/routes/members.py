@@ -19,6 +19,7 @@ MEMBERS_SQL = """
     SELECT u.user_id, u.display_name, u.email, m.membership_status,
            (t.organizer_user_id = u.user_id) AS is_organizer,
            inviter.display_name AS invited_by, m.invitation_expires_at,
+           (m.membership_status = 'invited' AND m.invitation_expires_at <= now()) AS is_expired,
            m.joined_at, m.departed_at
     FROM trip_members AS m
     JOIN users AS u ON u.user_id = m.user_id
@@ -44,12 +45,14 @@ INVITE_NEW_SQL = """
 """
 
 # A former member keeps joined_at/departed_at, so their financial history stays readable.
-REINVITE_FORMER_MEMBER_SQL = """
+REINVITE_SQL = """
     UPDATE trip_members
     SET membership_status = 'invited', invited_by_user_id = %(invited_by)s,
         invitation_token_hash = %(token_hash)s,
         invitation_expires_at = now() + make_interval(days => %(days)s), invited_at = now()
-    WHERE trip_id = %(trip_id)s AND user_id = %(user_id)s AND membership_status = 'departed'
+    WHERE trip_id = %(trip_id)s AND user_id = %(user_id)s
+      AND (membership_status = 'departed'
+           OR (membership_status = 'invited' AND invitation_expires_at <= now()))
 """
 
 INVITATION_BY_TOKEN_SQL = """
@@ -166,12 +169,18 @@ def decline_or_revoke(trip_id: int, user_id: int) -> bool:
     return execute(RESET_REINVITATION_SQL, (trip_id, user_id)) == 1
 
 
-def respond(trip_id: int, user_id: int, action: str) -> str:
+def respond(trip_id: int, user_id: int, action: str, token_hash: str | None = None) -> str:
     """Accept or decline the session user's invitation; returns the message to show."""
     if action not in ("accept", "decline"):
         abort(400)
     with transaction():
         lock_trip_for_invitee(trip_id)
+        # A renewal can replace the link while this request waits for the trip lock.
+        if token_hash is not None:
+            current = one(INVITATION_BY_TOKEN_SQL, (token_hash,))
+            if (current is None or not current["is_valid"]
+                    or current["user_id"] != user_id or current["trip_id"] != trip_id):
+                raise UserError("This invitation is no longer valid.")
         if action == "accept":
             changed = execute(ACCEPT_INVITATION_SQL, (trip_id, user_id)) == 1
         else:
@@ -219,9 +228,8 @@ def invite(trip_id: int):
             status = invitee["membership_status"]
             if status is None:
                 execute(INVITE_NEW_SQL, params)
-            elif status == "departed":
-                execute(REINVITE_FORMER_MEMBER_SQL, params)
-            else:
+            # The conditional UPDATE only renews expired invitations or re-invites former members.
+            elif execute(REINVITE_SQL, params) != 1:
                 raise UserError(f"{invitee['display_name']} is already {status} in this trip.")
     except (UserError, errors.IntegrityError) as exc:
         flash(error_message(exc), "error")
@@ -252,14 +260,15 @@ def revoke(trip_id: int, user_id: int):
 @bp.route("/invitations/<token>", methods=["GET", "POST"])
 @login_required
 def invitation(token: str):
-    found = one(INVITATION_BY_TOKEN_SQL, (hash_token(token),))
+    token_hash = hash_token(token)
+    found = one(INVITATION_BY_TOKEN_SQL, (token_hash,))
     # The link only works for the invited account (the session user), never for whoever holds it.
     if found is None or found["user_id"] != current_user_id():
         abort(404)
     if request.method == "GET":
         return render_template("members/invitation.html", inv=found)
     try:
-        flash(respond(found["trip_id"], current_user_id(), request.form.get("action", "")), "success")
+        flash(respond(found["trip_id"], current_user_id(), request.form.get("action", ""), token_hash), "success")
     except UserError as exc:
         flash(error_message(exc), "error")
     return redirect(url_for("trips.index"))
