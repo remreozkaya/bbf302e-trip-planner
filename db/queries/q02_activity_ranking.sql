@@ -1,5 +1,5 @@
 -- Q-02 | Muhammed Eren Yetkin | FR-05, FR-12
--- Open activity proposals of a trip ranked by vote score (yes votes - no votes).
+-- Proposed and scheduled activities of a trip ranked by vote score (yes votes - no votes).
 -- LEFT JOIN keeps activities nobody has answered yet (score 0); FILTER counts
 -- each kind of response in one pass; DENSE_RANK gives tied scores the same rank.
 -- Ties are listed by how many members are going.
