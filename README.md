@@ -13,7 +13,7 @@ psycopg (no ORM, no SQLite).
 | `app/db.py` | One psycopg connection per request; `query`/`one`/`execute`/`transaction` helpers for raw, parameterized SQL |
 | `app/security.py` | Session login, CSRF check, `login_required`, trip membership and organizer checks |
 | `app/validation.py` | Form parsing and validation (amounts with at most two decimals, dates, choices) |
-| `app/routes/` | Eight blueprints, each owned by one member: `auth`, `admin`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
+| `app/routes/` | Eight Flask blueprints distributed among five team members, with each blueprint responsible for a specific application module: `auth`, `admin`, `members` (Ramazan), `trips`, `reservations` (Yusuf), `activities` (Muhammed), `expenses` (Efe), `settlements` (Kıvanç) |
 | `app/templates/`, `app/static/` | Jinja templates (one folder per blueprint) and the stylesheet |
 | `db/schema.sql` | Creates the whole schema: loads `db/tables/*.sql` in dependency order, then `db/triggers.sql` |
 | `db/tables/` | One file per table (`CREATE TABLE`, table constraints and indexes), owned by its member |

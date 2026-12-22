@@ -1,7 +1,8 @@
 """Trip Planner (BBF 302E) - Flask application factory.
 
 All database access goes through app/db.py, which runs parameterized raw SQL with psycopg
-(no ORM, no SQLite). Each blueprint module in app/routes/ is owned by one team member.
+(no ORM, no SQLite). app/routes/ contains eight Flask blueprints distributed among five team
+members, with each blueprint responsible for a specific application module.
 Start with:  flask --app app run --port 5001 --debug
 """
 
